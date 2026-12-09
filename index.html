@@ -23,6 +23,7 @@
   --head:#242b38; --hover:#232b3a; --input:#161b24;
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
@@ -48,10 +49,10 @@ button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 .status{font-size:13px;color:var(--muted);margin-top:8px;min-height:20px}
 .status.err{color:var(--warn)}
-#chart{width:100%}
-#chart svg{width:100%;height:auto;display:block;touch-action:none}
+#chart,#cdChart{width:100%}
+#chart svg,#cdChart svg{width:100%;height:auto;display:block;touch-action:none}
 .empty{color:var(--muted);text-align:center;padding:60px 10px}
-#readout{font-size:12px;color:var(--muted);min-height:18px;font-variant-numeric:tabular-nums}
+#readout,#cdReadout{font-size:12px;color:var(--muted);min-height:18px;font-variant-numeric:tabular-nums}
 .tablewrap{max-height:540px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 table{border-collapse:collapse;width:100%;font-size:12.5px}
 th,td{padding:5px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
@@ -148,6 +149,14 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
       <label class="field"><span data-i18n="fMax"></span><input type="number" id="fMax" step="any" min="0" data-i18n-ph="autoPh"></label>
     </div>
     <div class="row" style="margin-top:12px">
+      <label class="field check"><input type="checkbox" id="cdOn" disabled><span data-i18n="cdOn"></span></label>
+      <label class="field cdopt" hidden><span data-i18n="cdGauge"></span>
+        <select id="cdGauge"><option value="rvel" data-i18n="cdVel"></option><option value="rlen" data-i18n="cdLen"></option></select>
+      </label>
+      <label class="field cdopt" hidden><span data-i18n="cdYMax"></span><input type="number" id="cdYMax" step="any" min="0" data-i18n-ph="autoPh"></label>
+      <label class="field cdopt" hidden><span data-i18n="cdRMax"></span><input type="number" id="cdRMax" step="any" min="0" data-i18n-ph="autoPh"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
       <span class="field rowlabel" data-i18n="fig"></span>
       <label class="field"><span data-i18n="figW"></span><input type="number" id="figW" step="10" min="300" max="3000" value="900"></label>
       <label class="field"><span data-i18n="figH"></span><input type="number" id="figH" step="10" min="200" max="2000" value="500"></label>
@@ -168,6 +177,20 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
     </h2>
     <div id="chart"></div>
     <div id="readout"></div>
+  </div>
+
+  <div class="card" id="cdCard" hidden>
+    <h2><span data-i18n="cdTitle"></span>
+      <span class="spacer"></span>
+      <span class="btns">
+        <button id="dlCdPng" disabled>PNG</button>
+        <button id="dlCdSvg" disabled>SVG</button>
+        <button id="dlCdSpec" disabled data-i18n="dlSpec"></button>
+      </span>
+    </h2>
+    <div id="cdChart"></div>
+    <div id="cdReadout"></div>
+    <p class="note" data-i18n="cdNote"></p>
   </div>
 
   <div class="card" id="tdmCard" hidden>
@@ -196,7 +219,7 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
         <th>State</th><th>μx (a.u.)</th><th>μy (a.u.)</th><th>μz (a.u.)</th><th>|μ| (a.u.)</th><th>|μ| (D)</th><th>f</th>
       </tr></thead><tbody id="tdmVals"></tbody></table></div>
       <div class="tdmtbl" id="tdmMagTbl" hidden><table><thead><tr>
-        <th>State</th><th>Mx (a.u.)</th><th>My (a.u.)</th><th>Mz (a.u.)</th><th>|μ| (10⁻²⁰ esu·cm)</th><th>|m| (10⁻²⁰ erg/G)</th><th>θ(μ,m) (°)</th><th>R length (10⁻⁴⁰ cgs)</th><th>R velocity (10⁻⁴⁰ cgs)</th>
+        <th>State</th><th>Mx (a.u.)</th><th>My (a.u.)</th><th>Mz (a.u.)</th><th>|μ| (10⁻²⁰ esu·cm)</th><th>|m| (10⁻²⁰ erg/G)</th><th>θ(μ,m) (°)</th><th>R length (10⁻⁴⁰ cgs)</th><th>R velocity (10⁻⁴⁰ cgs)</th><th>g (length)</th><th>g (velocity)</th>
       </tr></thead><tbody id="tdmMagVals"></tbody></table></div>
       <p class="note" id="tdmMagNote" data-i18n="tdmMagNote" hidden></p>
       <p class="note" data-i18n="tdmNote"></p>
@@ -212,7 +235,7 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
       </span>
     </h2>
     <div class="tablewrap"><table id="tbl"><thead><tr>
-      <th>No.</th><th>Energy (cm⁻¹)</th><th>Energy (eV)</th><th>Wavelength (nm)</th><th>Osc. Strength</th><th>Symmetry</th><th>Major contribs</th><th>Minor contribs</th>
+      <th>No.</th><th>Energy (cm⁻¹)</th><th>Energy (eV)</th><th>Wavelength (nm)</th><th>Osc. Strength</th><th id="thR" hidden></th><th id="thG" hidden></th><th>Symmetry</th><th>Major contribs</th><th>Minor contribs</th>
     </tr></thead><tbody></tbody></table></div>
   </div>
 
@@ -471,6 +494,23 @@ function computeSpectrum(rows, xmin, xmax, fwhmCm, profile, unit, N = 1600) {
   return { xs, ys };
 }
 
+/* ---- CD ---- */
+const R_TO_DE = 22.965;                    // R (10^-40 cgs) = 22.965 ∫ Δε/ν dν
+function computeCd(rows, key, xs, fwhmCm, profile, unit) {
+  const sigma = fwhmCm / (2 * Math.sqrt(Math.LN2)), gamma = fwhmCm / 2;
+  const pk = rows.filter(r => r.cm > 0 && r[key]);
+  return xs.map(x => {
+    const v = toCm[unit](x);
+    let sum = 0;
+    for (const r of pk) {
+      const area = r[key] * r.cm / R_TO_DE, d = v - r.cm;      // area = ∫Δε dν
+      sum += profile === 'g' ? area / (SQRT_PI * sigma) * Math.exp(-(d / sigma) * (d / sigma))
+                             : area * (gamma / Math.PI) / (d * d + gamma * gamma);
+    }
+    return sum;
+  });
+}
+
 /* ================= SVG 描画 ================= */
 const PAL_LIGHT = { bg: '#ffffff', fg: '#1d2330', grid: '#e4e7ee', axis: '#1d2330', line: '#2a6fdb', stick: '#d9622b' };
 const PAL_DARK  = { bg: '#1c212b', fg: '#e6e9f0', grid: '#2d3442', axis: '#98a2b8', line: '#6ea8ff', stick: '#f08a55' };
@@ -490,17 +530,30 @@ function axisFromZero(maxRaw, n, fixed) {
   const ticks = []; for (let v = 0; v <= max + t.step * 1e-9; v += t.step) ticks.push(+v.toPrecision(12));
   return { max, ticks, dec: t.dec };
 }
-const fmtTick = (v, dec) => Math.abs(v) >= 10000 ? v.toLocaleString('en-US') : v.toFixed(dec);
+// 0 を中心に正負が対称な軸
+function axisSym(maxRaw, n, fixed) {
+  const a = axisFromZero(maxRaw, Math.max(2, Math.round(n / 2)), fixed);
+  return { max: a.max, min: -a.max, dec: a.dec, ticks: [...a.ticks.filter(v => v > 0).reverse().map(v => -v), ...a.ticks] };
+}
+const fmtTick = (v, dec) => (Math.abs(v) >= 10000 ? v.toLocaleString('en-US') : v.toFixed(dec)).replace(/^-/, '−');
+
+// 縦軸（左: 曲線、右: 棒）の範囲と、目盛り数字の最大文字数
+function chartAxes(o) {
+  const make = o.signed ? axisSym : axisFromZero;
+  const ya = make(Math.max(...o.ys.map(Math.abs), 1e-9), 5, o.yMax);
+  const inRange = o.sticks.filter(s => s.x >= o.xmin && s.x <= o.xmax && (o.signed ? s.f !== 0 : s.f > 0));
+  const fa = make(Math.max(...inRange.map(s => Math.abs(s.f)), 1e-9), 5, o.fMax);
+  const chars = a => Math.max(...a.ticks.map(v => fmtTick(v, a.dec).length));
+  return { ya: { min: 0, ...ya }, fa: { min: 0, ...fa }, inRange, yChars: chars(ya), fChars: chars(fa) };
+}
 
 function buildSVG(pal, o, forExport) {
   const W = o.W, H = o.H, ft = o.fsTick, fl = o.fsLabel;
-  const ya = axisFromZero(Math.max(...o.ys, 1e-9), 5, o.yMax);
-  const inRange = o.sticks.filter(s => s.x >= o.xmin && s.x <= o.xmax && s.f > 0);
-  const fa = axisFromZero(Math.max(...inRange.map(s => s.f), 1e-9), 5, o.fMax);
+  const axes = chartAxes(o), { ya, fa, inRange } = axes;
   const xt = niceTicks(o.xmin, o.xmax, Math.max(3, Math.round(W / (ft * 6.5))));
   const cw = ft * 0.6;                                    // 数字1文字の幅の目安
-  const yChars = Math.max(...ya.ticks.map(v => fmtTick(v, ya.dec).length));
-  const fChars = Math.max(...fa.ticks.map(v => fmtTick(v, fa.dec).length));
+  const yChars = Math.max(axes.yChars, o.yChars || 0);   // UV と CD の図で左右の余白をそろえる
+  const fChars = Math.max(axes.fChars, o.fChars || 0);
   const m = {
     l: Math.round(fl * 1.3 + 14 + yChars * cw + 6),
     r: o.showSticks ? Math.round(fl * 1.3 + 16 + fChars * cw + 10) : Math.round(ft * 1.2 + 8),
@@ -510,8 +563,8 @@ function buildSVG(pal, o, forExport) {
   const pw = Math.max(50, W - m.l - m.r), ph = Math.max(50, H - m.t - m.b);
   const X = o.rev ? (v => m.l + (o.xmax - v) / (o.xmax - o.xmin) * pw)
                   : (v => m.l + (v - o.xmin) / (o.xmax - o.xmin) * pw);
-  const Y = v => m.t + ph - v / ya.max * ph;
-  const YF = v => m.t + ph - v / fa.max * ph;
+  const Y = v => m.t + ph - (v - ya.min) / (ya.max - ya.min) * ph;
+  const YF = v => m.t + ph - (v - fa.min) / (fa.max - fa.min) * ph;
   const ff = `font-family="Helvetica, Arial, sans-serif"`;
   const tk = Math.max(4, Math.round(ft * 0.4));            // 目盛り線の長さ
   const lw = Math.max(1, Math.round(Math.min(W, H) / 250 * 10) / 10);
@@ -527,9 +580,10 @@ function buildSVG(pal, o, forExport) {
     s += `<line x1="${x}" x2="${x}" y1="${m.t + ph}" y2="${m.t + ph + tk}" stroke="${pal.axis}"/>`;
     s += `<text x="${x}" y="${(m.t + ph + tk + ft + 2).toFixed(1)}" text-anchor="middle">${fmtTick(v, xt.dec)}</text>`;
   }
-  s += `<clipPath id="clipP"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath>`;
+  const clip = `clip-${o.id}`;
+  s += `<clipPath id="${clip}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath>`;
   if (o.showSticks) {
-    s += `<g clip-path="url(#clipP)">`;
+    s += `<g clip-path="url(#${clip})">`;
     for (const st of inRange) {
       const x = X(st.x).toFixed(1);
       s += `<line x1="${x}" x2="${x}" y1="${YF(0).toFixed(1)}" y2="${YF(st.f).toFixed(1)}" stroke="${pal.stick}" stroke-width="${lw}"/>`;
@@ -542,15 +596,16 @@ function buildSVG(pal, o, forExport) {
       s += `<line x1="${xr}" x2="${xr + tk}" y1="${y}" y2="${y}" stroke="${pal.stick}"/>`;
       s += `<text x="${xr + tk + 4}" y="${(+y + ft * 0.35).toFixed(1)}" fill="${pal.stick}">${fmtTick(v, fa.dec)}</text>`;
     }
-    s += `<text transform="translate(${W - fl - 4} ${m.t + ph / 2}) rotate(90)" text-anchor="middle" fill="${pal.stick}" font-size="${fl}">${19 * fl * 0.55 < ph ? 'Oscillator strength' : 'f'}</text>`;
+    s += `<text transform="translate(${W - fl - 4} ${m.t + ph / 2}) rotate(90)" text-anchor="middle" fill="${pal.stick}" font-size="${fl}">${o.rightLabel.length * fl * 0.55 < ph ? o.rightLabel : o.rightShort}</text>`;
   }
+  if (o.signed) s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="${pal.axis}" stroke-opacity=".6"/>`;
   let d = '';
   for (let k = 0; k < o.xs.length; k++) d += (k ? 'L' : 'M') + X(o.xs[k]).toFixed(1) + ' ' + Y(o.ys[k]).toFixed(1);
-  s += `<path clip-path="url(#clipP)" d="${d}" fill="none" stroke="${pal.line}" stroke-width="${lw * 1.4}" stroke-linejoin="round"/>`;
+  s += `<path clip-path="url(#${clip})" d="${d}" fill="none" stroke="${pal.line}" stroke-width="${lw * 1.4}" stroke-linejoin="round"/>`;
   s += `<line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + ph}" stroke="${pal.axis}"/>`;
   s += `<line x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}" stroke="${pal.axis}"/>`;
   s += `<text x="${m.l + pw / 2}" y="${H - 10}" text-anchor="middle" font-size="${fl}">${UNIT_LABEL[o.unit]}</text>`;
-  s += `<text transform="translate(${fl * 0.95 + 6} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="${fl}">ε (M⁻¹ cm⁻¹)</text>`;
+  s += `<text transform="translate(${fl * 0.95 + 6} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" font-size="${fl}">${o.leftLabel}</text>`;
   s += `<g id="cursorG" display="none"><line id="cursorL" y1="${m.t}" y2="${m.t + ph}" stroke="${pal.fg}" stroke-opacity=".45" stroke-dasharray="4 3"/><circle id="cursorC" r="3.5" fill="${pal.line}"/></g>`;
   s += `</svg>`;
   return { svg: s, geom: { W, H, m, pw, ph, X, Y, rev: o.rev, yAxisMax: ya.max, fAxisMax: fa.max } };
@@ -570,7 +625,7 @@ const I18N = {
     left: '左端', right: '右端', rev: '横軸を反転',
     revTip: '左端と右端の値を入れ替えます（左端 > 右端 のとき反転表示）',
     fwhm: 'FWHM', profile: 'ピーク形状', pG: 'ガウス型', pL: 'ローレンツ型',
-    thr: '主要寄与のしきい値 (%)', sticks: '振動子強度の棒', auto: '範囲を自動調整',
+    thr: '主要寄与のしきい値 (%)', sticks: '強度の棒（f、R）', auto: '範囲を自動調整',
     yRange: '縦軸の範囲', yMax: 'ε の最大値', fMax: 'f（振動子強度）の最大値', autoPh: '自動',
     fig: '図の体裁', figW: '幅 (px)', figH: '高さ (px)', fsTick: '目盛り数字 (px)', fsLabel: '軸ラベル (px)', figReset: '初期値に戻す',
     spectrum: 'スペクトル', dlSpec: 'スペクトル CSV',
@@ -601,6 +656,10 @@ const I18N = {
     tdmNoData: 'このファイルには分子の座標か遷移双極子モーメントがないため、表示できません。',
     tdmWeak: '{0} が非常に小さいため、その矢印は表示されません。',
     tdmElec: '電気 (μ)', tdmMag: '磁気 (m)',
+    cdOn: 'CD スペクトル・g 値を表示', cdGauge: '旋光強度 R', cdVel: '速度表示 (velocity)', cdLen: '長さ表示 (length)',
+    cdYMax: 'Δε の最大値（±）', cdRMax: 'R の最大値（±）', cdTitle: 'CD スペクトル',
+    cdZero: '旋光強度がすべてほぼ 0 のため、CD は現れません（アキラルな構造と考えられます）。',
+    cdNote: 'Δε は旋光強度 R を、UV-Vis と同じピーク形状・FWHM で足し合わせたものです（R = 22.97×10⁻⁴⁰ ∫Δε/ν dν）。遷移ごとの異方性因子は g = 4R/(|μ|² + |m|²)（cgs 単位）で、μ がほぼ 0 の状態は「–」です。グラフ上の g は Δε/ε です。符号は計算した構造に対する値で、鏡像体ではすべて反転します。R(velocity) は原点の取り方に依存しません。',
     tdmMagNote: 'Mx, My, Mz は Gaussian の出力値です。磁気遷移双極子は m = −M/2 (a.u.) とし、m の矢印と θ は R(length) = |μ||m|cosθ が成り立つ向きで示しています。μ と m の符号は同時に反転するので、両者のなす角には意味があります。電気と磁気の矢印は別々の縮尺なので、長さを互いに比べることはできません。重なる場合は横にずらして描きます。m と R(length) は原点の取り方に依存します（R(velocity) は依存しません）。',
   },
   en: {
@@ -615,7 +674,7 @@ const I18N = {
     left: 'Left edge', right: 'Right edge', rev: 'Reverse x-axis',
     revTip: 'Swaps the left and right values (the axis is reversed when left > right)',
     fwhm: 'FWHM', profile: 'Band shape', pG: 'Gaussian', pL: 'Lorentzian',
-    thr: 'Major-contribution threshold (%)', sticks: 'Show oscillator-strength bars', auto: 'Auto range',
+    thr: 'Major-contribution threshold (%)', sticks: 'Show intensity bars (f, R)', auto: 'Auto range',
     yRange: 'Y-axis range', yMax: 'ε max', fMax: 'f (oscillator strength) max', autoPh: 'auto',
     fig: 'Figure', figW: 'Width (px)', figH: 'Height (px)', fsTick: 'Tick font (px)', fsLabel: 'Label font (px)', figReset: 'Reset',
     spectrum: 'Spectrum', dlSpec: 'Spectrum CSV',
@@ -646,6 +705,10 @@ const I18N = {
     tdmNoData: 'This file has no molecular coordinates or transition dipole moments, so nothing can be shown.',
     tdmWeak: '{0} is very small, so its arrow is not drawn.',
     tdmElec: 'Electric (μ)', tdmMag: 'Magnetic (m)',
+    cdOn: 'Show CD spectrum and g values', cdGauge: 'Rotatory strength R', cdVel: 'velocity gauge', cdLen: 'length gauge',
+    cdYMax: 'Δε max (±)', cdRMax: 'R max (±)', cdTitle: 'CD spectrum',
+    cdZero: 'All rotatory strengths are essentially zero, so there is no CD (the structure appears to be achiral).',
+    cdNote: 'Δε is the sum of the rotatory strengths R with the same band shape and FWHM as the UV-Vis spectrum (R = 22.97×10⁻⁴⁰ ∫Δε/ν dν). The dissymmetry factor of each transition is g = 4R/(|μ|² + |m|²) in cgs units; states with μ ≈ 0 are shown as “–”. The g value on the graph is Δε/ε. Signs refer to the calculated structure and are all reversed for the mirror image. R(velocity) does not depend on the choice of origin.',
     tdmMagNote: 'Mx, My, Mz are the values printed by Gaussian. The magnetic transition dipole is m = −M/2 (a.u.); the m arrow and θ use the direction for which R(length) = |μ||m|cosθ. The signs of μ and m flip together, so the angle between them is meaningful. Electric and magnetic arrows have separate scales, so their lengths cannot be compared. Overlapping arrows are drawn side by side. m and R(length) depend on the choice of origin (R(velocity) does not).',
   },
 };
@@ -659,7 +722,7 @@ const t = (k, ...a) => {
 /* ================= アプリ ================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const S = { groups: [], gi: 0, rows: [], fileName: '', unit: 'nm', spec: null, first: true, statusFn: null, statusErr: false, emptyKey: 'emptyChart' };
+const S = { groups: [], gi: 0, rows: [], fileName: '', unit: 'nm', spec: null, cd: null, first: true, statusFn: null, statusErr: false, emptyKey: 'emptyChart' };
 
 const darkPref = () => {
   const t = document.documentElement.dataset.theme;
@@ -675,9 +738,15 @@ const emptyMsg = (key, warn) => `<div class="empty"${warn ? ' style="color:var(-
 
 function renderTable() {
   const body = $('tbl').tBodies[0];
+  updateCdControls();
+  const cd = cdActive(), key = $('cdGauge').value, tag = key === 'rvel' ? 'vel' : 'len';
+  $('thR').hidden = $('thG').hidden = !cd;
+  $('thR').textContent = `R ${tag} (10⁻⁴⁰ cgs)`; $('thG').textContent = `g (${tag})`;
   body.innerHTML = S.rows.map(r =>
     `<tr data-n="${r.n}"><td class="num">${r.n}</td><td class="num">${r.cm.toFixed(2)}</td><td class="num">${r.ev.toFixed(4)}</td>` +
-    `<td class="num">${isFinite(r.nm) ? r.nm.toFixed(2) : '–'}</td><td class="num">${r.f.toFixed(4)}</td><td>${esc(r.sym)}</td>` +
+    `<td class="num">${isFinite(r.nm) ? r.nm.toFixed(2) : '–'}</td><td class="num">${r.f.toFixed(4)}</td>` +
+    (cd ? `<td class="num">${r[key] == null ? '–' : r[key].toFixed(4)}</td><td class="num">${fmtG(gFactor(r, key))}</td>` : '') +
+    `<td>${esc(r.sym)}</td>` +
     `<td class="c">${esc(r.major)}</td><td class="c minor">${esc(r.minor)}</td></tr>`).join('');
   $('count').textContent = S.rows.length ? t('count', S.rows.length) : '';
   highlightRow();
@@ -687,9 +756,41 @@ const clamp = (v, lo, hi, def) => { v = parseFloat(v); return isFinite(v) ? Math
 const posOrNull = v => { v = parseFloat(v); return v > 0 ? v : null; };
 const FIG_DEFAULT = { figW: 900, figH: 500, fsTick: 13, fsLabel: 14 };
 
+/* ---- CD と g 値（オプション） ---- */
+const cdActive = () => $('cdOn').checked && !$('cdOn').disabled;
+const fmtG = v => v === null ? '–' : v === 0 ? '0' : v.toExponential(2);
+// 異方性因子 g = 4R / (|μ|² + |m|²)。R は 10^-40 cgs
+function gFactor(r, key) {
+  if (r[key] == null || !r.mu || !r.mm) return null;
+  const mu = Math.hypot(...r.mu);
+  if (mu < 0.01) return null;                   // μ がほぼ 0 の状態は桁落ちするので出さない
+  return 4 * r[key] / ((mu * MU_E20) ** 2 + (Math.hypot(...r.mm) * MM_E20) ** 2);
+}
+function updateCdControls() {
+  const sel = $('cdGauge');
+  for (const o of sel.options) o.disabled = !S.rows.some(r => r[o.value] != null);
+  const usable = [...sel.options].filter(o => !o.disabled);
+  if (usable.length && !usable.some(o => o.value === sel.value)) sel.value = usable[0].value;
+  $('cdOn').disabled = !usable.length;
+  document.querySelectorAll('.cdopt').forEach(e => { e.hidden = !cdActive(); });
+}
+// UV-Vis の設定（範囲・体裁・FWHM）を引き継いだ CD の図。R がすべてほぼ 0 なら null
+function makeCdSpec(uv, fw) {
+  const key = $('cdGauge').value;
+  if (!S.rows.some(r => Math.abs(r[key] || 0) >= 0.1)) return null;
+  return {
+    ...uv, id: 'cd', signed: true,
+    ys: computeCd(S.rows, key, uv.xs, fw, $('profile').value, uv.unit),
+    sticks: S.rows.map(r => ({ x: fromCm[uv.unit](r.cm), f: r[key] || 0 })),
+    yMax: posOrNull($('cdYMax').value), fMax: posOrNull($('cdRMax').value),
+    leftLabel: 'Δε (M⁻¹ cm⁻¹)', rightLabel: 'R (10⁻⁴⁰ cgs)', rightShort: 'R',
+  };
+}
+
 function renderChart() {
   const box = $('chart');
-  if (!S.rows.length) { box.innerHTML = emptyMsg(S.emptyKey); return; }
+  updateCdControls();
+  if (!S.rows.length) { box.innerHTML = emptyMsg(S.emptyKey); S.spec = S.cd = null; renderCdChart(); return; }
   const unit = $('unit').value;
   const left = parseFloat($('xmin').value), right = parseFloat($('xmax').value), fw = fwhmCm();
   const xmin = Math.min(left, right), xmax = Math.max(left, right), rev = left > right;
@@ -698,7 +799,7 @@ function renderChart() {
   else if (left === right) bad = 'errEq';
   else if (unit === 'nm' && xmin <= 0) bad = 'errNm';
   else if (!(fw > 0)) bad = 'errFwhm';
-  if (bad) { box.innerHTML = emptyMsg(bad, true); S.spec = null; updateButtons(); return; }
+  if (bad) { box.innerHTML = emptyMsg(bad, true); S.spec = S.cd = null; renderCdChart(); updateButtons(); return; }
   $('rev').checked = rev;
 
   const { xs, ys } = computeSpectrum(S.rows, xmin, xmax, fw, $('profile').value, unit);
@@ -710,19 +811,44 @@ function renderChart() {
     H: Math.round(clamp($('figH').value, 200, 2000, FIG_DEFAULT.figH)),
     fsTick: clamp($('fsTick').value, 6, 48, FIG_DEFAULT.fsTick),
     fsLabel: clamp($('fsLabel').value, 6, 48, FIG_DEFAULT.fsLabel),
+    id: 'uv', leftLabel: 'ε (M⁻¹ cm⁻¹)', rightLabel: 'Oscillator strength', rightShort: 'f',
   };
+  S.cd = cdActive() ? makeCdSpec(S.spec, fw) : null;
+  if (S.cd) {
+    const a = chartAxes(S.spec), b = chartAxes(S.cd);
+    S.spec.yChars = S.cd.yChars = Math.max(a.yChars, b.yChars);
+    S.spec.fChars = S.cd.fChars = Math.max(a.fChars, b.fChars);
+  }
   const { svg, geom } = buildSVG(darkPref() ? PAL_DARK : PAL_LIGHT, S.spec, false);
   box.innerHTML = svg;
   box.firstChild.style.maxWidth = S.spec.W + 'px';
   $('yMax').placeholder = `${t('autoPh')} (${+geom.yAxisMax.toPrecision(4)})`;
   $('fMax').placeholder = `${t('autoPh')} (${+geom.fAxisMax.toPrecision(4)})`;
-  attachCursor(box.firstChild, geom);
+  attachCursor(box.firstChild, geom, S.spec, $('readout'), k => `ε = ${Math.round(S.spec.ys[k]).toLocaleString('en-US')} M⁻¹cm⁻¹`);
+  renderCdChart();
   updateButtons();
 }
 
-function attachCursor(svg, g) {
+function renderCdChart() {
+  const on = cdActive() && S.rows.length > 0, box = $('cdChart');
+  $('cdCard').hidden = !on;
+  $('dlCdPng').disabled = $('dlCdSvg').disabled = $('dlCdSpec').disabled = !S.cd;
+  $('cdReadout').textContent = '';
+  if (!on) return;
+  if (!S.cd) { box.innerHTML = S.spec ? emptyMsg('cdZero') : ''; return; }
+  const { svg, geom } = buildSVG(darkPref() ? PAL_DARK : PAL_LIGHT, S.cd, false);
+  box.innerHTML = svg;
+  box.firstChild.style.maxWidth = S.cd.W + 'px';
+  $('cdYMax').placeholder = `${t('autoPh')} (${+geom.yAxisMax.toPrecision(4)})`;
+  $('cdRMax').placeholder = `${t('autoPh')} (${+geom.fAxisMax.toPrecision(4)})`;
+  attachCursor(box.firstChild, geom, S.cd, $('cdReadout'), k =>
+    `Δε = ${+S.cd.ys[k].toPrecision(3)} M⁻¹cm⁻¹　g = ${fmtG(gAt(k))}`);
+}
+// スペクトル上の g = Δε/ε（吸収がほぼない位置では出さない）
+const gAt = k => S.spec.ys[k] >= 1 ? S.cd.ys[k] / S.spec.ys[k] : null;
+
+function attachCursor(svg, g, sp, out, label) {
   const grp = svg.querySelector('#cursorG'), line = svg.querySelector('#cursorL'), dot = svg.querySelector('#cursorC');
-  const out = $('readout'), sp = S.spec;
   const move = e => {
     const rect = svg.getBoundingClientRect();
     const px = (e.clientX - rect.left) * g.W / rect.width;
@@ -734,7 +860,7 @@ function attachCursor(svg, g) {
     dot.setAttribute('cx', x); dot.setAttribute('cy', Math.max(g.m.t, g.Y(sp.ys[k])));
     grp.setAttribute('display', '');
     const u = { nm: 'nm', ev: 'eV', cm: '10³ cm⁻¹' }[sp.unit];
-    out.textContent = `${sp.xs[k].toFixed(UNIT_DEC[sp.unit] + (sp.unit === 'cm' ? -1 : 1))} ${u}　ε = ${Math.round(sp.ys[k]).toLocaleString('en-US')} M⁻¹cm⁻¹`;
+    out.textContent = `${sp.xs[k].toFixed(UNIT_DEC[sp.unit] + (sp.unit === 'cm' ? -1 : 1))} ${u}　${label(k)}`;
   };
   svg.addEventListener('pointermove', move);
   svg.addEventListener('pointerleave', () => { grp.setAttribute('display', 'none'); out.textContent = ''; });
@@ -838,7 +964,7 @@ function autoRange() {
   const step = unit === 'nm' ? 50 : unit === 'ev' ? 0.5 : 1;
   a = Math.max(unit === 'nm' ? 1 : 0, Math.floor(a / step) * step); b = Math.ceil(b / step) * step;
   setEdges(a, b);
-  $('yMax').value = ''; $('fMax').value = '';   // 縦軸も自動（データに合わせる）に戻す
+  for (const id of ['yMax', 'fMax', 'cdYMax', 'cdRMax']) $(id).value = '';   // 縦軸も自動（データに合わせる）に戻す
 }
 
 function onUnitChange() {
@@ -1181,7 +1307,8 @@ function renderTdm() {
     `<tr><td><span class="swatch" style="background:repeating-linear-gradient(90deg,${MAG_COLORS[k % 4]} 0 5px,transparent 5px 7px)"></span>${r.n}</td>` +
     r.mm.map(v => num(v, 4)).join('') +
     num(Math.hypot(...r.mu) * MU_E20, 2) + num(Math.hypot(...r.mm) * MM_E20, 4) +
-    num(emAngle(r), 1) + num(r.rlen, 4) + num(r.rvel, 4) + '</tr>').join('');
+    num(emAngle(r), 1) + num(r.rlen, 4) + num(r.rvel, 4) +
+    `<td class="num">${fmtG(gFactor(r, 'rlen'))}</td><td class="num">${fmtG(gFactor(r, 'rvel'))}</td></tr>`).join('');
   const weak = [];
   if (elecOn() && shown.every(r => Math.hypot(...r.mu) < MU_MIN)) weak.push('μ');
   if (magOn() && shown.every(r => !r.mm || Math.hypot(...r.mm) < MM_MIN)) weak.push('m');
@@ -1277,26 +1404,42 @@ function download(name, blob) {
 const csvCell = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
 
 function tableCSV() {
-  const lines = [['No.', 'Energy (cm-1)', 'Energy (eV)', 'Wavelength (nm)', 'Osc. Strength', 'Symmetry', 'Major contribs', 'Minor contribs'].join(',')];
+  const cd = cdActive();
+  const lines = [['No.', 'Energy (cm-1)', 'Energy (eV)', 'Wavelength (nm)', 'Osc. Strength',
+    ...(cd ? ['R length (10^-40 cgs)', 'R velocity (10^-40 cgs)', 'g (length)', 'g (velocity)'] : []),
+    'Symmetry', 'Major contribs', 'Minor contribs'].join(',')];
+  const rv = v => v == null ? '' : v.toFixed(4);
+  const gv = v => v === null ? '' : v.toExponential(4);
   for (const r of S.rows)
-    lines.push([r.n, r.cm.toFixed(2), r.ev.toFixed(4), isFinite(r.nm) ? r.nm.toFixed(2) : '', r.f.toFixed(4), r.sym, r.major, r.minor].map(csvCell).join(','));
+    lines.push([r.n, r.cm.toFixed(2), r.ev.toFixed(4), isFinite(r.nm) ? r.nm.toFixed(2) : '', r.f.toFixed(4),
+      ...(cd ? [rv(r.rlen), rv(r.rvel), gv(gFactor(r, 'rlen')), gv(gFactor(r, 'rvel'))] : []),
+      r.sym, r.major, r.minor].map(csvCell).join(','));
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
+const csvUnit = () => ({ nm: 'Wavelength (nm)', ev: 'Energy (eV)', cm: 'Wavenumber (10^3 cm-1)' }[S.spec.unit]);
 function spectrumCSV() {
-  const u = { nm: 'Wavelength (nm)', ev: 'Energy (eV)', cm: 'Wavenumber (10^3 cm-1)' }[S.spec.unit];
   const d = UNIT_DEC[S.spec.unit] + 2;
-  const lines = [`${u},epsilon (M-1 cm-1)`];
+  const lines = [`${csvUnit()},epsilon (M-1 cm-1)`];
   S.spec.xs.forEach((x, k) => lines.push(`${x.toFixed(d)},${S.spec.ys[k].toFixed(3)}`));
   return lines.join('\r\n') + '\r\n';
 }
-function exportSVG() { return buildSVG(PAL_LIGHT, S.spec, true).svg; }
-function exportPNG() {
-  const svg = exportSVG();
+function cdCSV() {
+  const d = UNIT_DEC[S.spec.unit] + 2, tag = $('cdGauge').value === 'rvel' ? 'velocity' : 'length';
+  const lines = [`${csvUnit()},delta epsilon (M-1 cm-1; R ${tag}),epsilon (M-1 cm-1),g = delta epsilon / epsilon`];
+  S.cd.xs.forEach((x, k) => {
+    const g = gAt(k);
+    lines.push(`${x.toFixed(d)},${S.cd.ys[k].toFixed(5)},${S.spec.ys[k].toFixed(3)},${g === null ? '' : g.toExponential(4)}`);
+  });
+  return lines.join('\r\n') + '\r\n';
+}
+const exportSVG = (spec = S.spec) => buildSVG(PAL_LIGHT, spec, true).svg;
+function exportPNG(spec, suffix) {
+  const svg = exportSVG(spec);
   const img = new Image();
   img.onload = () => {
-    const c = document.createElement('canvas'); c.width = S.spec.W * 3; c.height = S.spec.H * 3;
+    const c = document.createElement('canvas'); c.width = spec.W * 3; c.height = spec.H * 3;
     const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, c.width, c.height);
-    c.toBlob(b => download(baseName() + '_spectrum.png', b), 'image/png');
+    c.toBlob(b => download(baseName() + suffix + '.png', b), 'image/png');
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
@@ -1314,7 +1457,7 @@ window.addEventListener('drop', e => e.preventDefault());
 $('block').onchange = e => { S.gi = +e.target.value; recompute(); setupTdm(); };
 $('unit').onchange = onUnitChange;
 $('rev').onchange = onRevToggle;
-['figW', 'figH', 'fsTick', 'fsLabel', 'yMax', 'fMax'].forEach(id => $(id).addEventListener('input', renderChart));
+['figW', 'figH', 'fsTick', 'fsLabel', 'yMax', 'fMax', 'cdYMax', 'cdRMax'].forEach(id => $(id).addEventListener('input', renderChart));
 $('figReset').onclick = () => { for (const k in FIG_DEFAULT) $(k).value = FIG_DEFAULT[k]; renderChart(); };
 $('fwhmUnit').onchange = onFwhmUnitChange;
 ['xmin', 'xmax', 'fwhm'].forEach(id => $(id).addEventListener('input', renderChart));
@@ -1324,7 +1467,11 @@ $('auto').onclick = () => { autoRange(); renderChart(); };
 $('dlCsv').onclick = () => download(baseName() + '_transitions.csv', new Blob([tableCSV()], { type: 'text/csv;charset=utf-8' }));
 $('dlSpec').onclick = () => download(baseName() + '_spectrum.csv', new Blob([spectrumCSV()], { type: 'text/csv;charset=utf-8' }));
 $('dlSvg').onclick = () => download(baseName() + '_spectrum.svg', new Blob([exportSVG()], { type: 'image/svg+xml' }));
-$('dlPng').onclick = exportPNG;
+$('dlPng').onclick = () => exportPNG(S.spec, '_spectrum');
+['cdOn', 'cdGauge'].forEach(id => $(id).addEventListener('change', () => { renderTable(); renderChart(); }));
+$('dlCdSpec').onclick = () => download(baseName() + '_CD_spectrum.csv', new Blob([cdCSV()], { type: 'text/csv;charset=utf-8' }));
+$('dlCdSvg').onclick = () => download(baseName() + '_CD_spectrum.svg', new Blob([exportSVG(S.cd)], { type: 'image/svg+xml' }));
+$('dlCdPng').onclick = () => exportPNG(S.cd, '_CD_spectrum');
 document.querySelectorAll('.lang button').forEach(b => { b.onclick = () => applyLang(b.dataset.lang); });
 if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderChart(); renderTdmCanvas(); });
 initTdmEvents();

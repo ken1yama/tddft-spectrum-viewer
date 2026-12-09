@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Visualisation of transition dipole moments: rotatable 3D molecular view with an arrow for the selected state (degenerate states shown together), components and magnitude (a.u. / Debye), view presets, and PNG export.
 - Optional magnetic transition dipole moment (dashed arrow), with the angle between μ and m, magnitudes in cgs units and the rotatory strengths from the output.
 - A state can also be selected by clicking a row of the transition table.
+- Optional CD spectrum (velocity or length gauge) with PNG / SVG / CSV export.
+- Dissymmetry factor g of each transition, shown with the rotatory strength in the transition table and its CSV.
+
+### Fixed
+- The calculation-block selector was visible even when the file had only one block.
 
 ## [0.1.0] - 2026-11-16
 
