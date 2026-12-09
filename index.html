@@ -69,6 +69,15 @@ progress{width:100%;height:6px;margin-top:8px}
 .kv .wide{grid-column:1/-1}
 .kv .mono{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12.5px;background:var(--head);border-radius:6px;padding:6px 8px}
 .kv .bad{color:var(--warn)}
+#tdmCanvas{width:100%;height:480px;display:block;border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:grab}
+#tdmCanvas:active{cursor:grabbing}
+.tdmtbl{overflow:auto;margin-top:10px}
+.tdmtbl th:not(:first-child){text-align:right}
+.swatch{display:inline-block;width:14px;height:5px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.note{color:var(--muted);font-size:12px;margin:8px 0 0}
+table.pick tbody tr{cursor:pointer}
+tbody tr.sel td{background:var(--hover)}
+tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .top>div:first-child{flex:1 1 auto;min-width:0}
 .lang{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
@@ -161,6 +170,34 @@ progress{width:100%;height:6px;margin-top:8px}
     <div id="readout"></div>
   </div>
 
+  <div class="card" id="tdmCard" hidden>
+    <h2><span data-i18n="tdmTitle"></span>
+      <span class="spacer"></span>
+      <span class="btns"><button id="dlTdm" disabled>PNG</button></span>
+    </h2>
+    <div id="tdmBody">
+      <div class="row">
+        <label class="field"><span data-i18n="tdmState"></span><select id="tdmSel"></select></label>
+        <label class="field"><span data-i18n="tdmScale"></span><input type="number" id="tdmScale" step="0.1" min="0.1" max="10" value="1"></label>
+        <label class="field check"><input type="checkbox" id="tdmDeg" checked><span data-i18n="tdmDeg"></span></label>
+        <label class="field check"><input type="checkbox" id="tdmBoth"><span data-i18n="tdmBoth"></span></label>
+        <label class="field check"><input type="checkbox" id="tdmH" checked><span data-i18n="tdmShowH"></span></label>
+        <label class="field check"><input type="checkbox" id="tdmLabels" checked><span data-i18n="tdmLabels"></span></label>
+      </div>
+      <div class="btns" style="margin:10px 0 8px">
+        <button type="button" data-view="xy">XY</button><button type="button" data-view="xz">XZ</button><button type="button" data-view="yz">YZ</button>
+        <button type="button" data-view="reset" data-i18n="tdmReset"></button>
+      </div>
+      <canvas id="tdmCanvas"></canvas>
+      <p class="note" data-i18n="tdmHint"></p>
+      <div class="tdmtbl"><table><thead><tr>
+        <th>State</th><th>μx (a.u.)</th><th>μy (a.u.)</th><th>μz (a.u.)</th><th>|μ| (a.u.)</th><th>|μ| (D)</th><th>f</th>
+      </tr></thead><tbody id="tdmVals"></tbody></table></div>
+      <p class="note" data-i18n="tdmNote"></p>
+    </div>
+    <div class="status" id="tdmMsg"></div>
+  </div>
+
   <div class="card">
     <h2><span data-i18n="trans"></span> <span id="count" style="color:var(--muted);font-weight:400"></span>
       <span class="spacer"></span>
@@ -180,7 +217,7 @@ progress{width:100%;height:6px;margin-top:8px}
 <script>
 'use strict';
 /* アプリのバージョン（セマンティック バージョニング）。変更時は CHANGELOG.md と git タグも更新する。 */
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 /* ================= 定数・単位 ================= */
 const EV_TO_CM = 8065.543937;            // 1 eV = 8065.54 cm^-1
 const toCm   = { nm: x => 1e7 / x, ev: x => x * EV_TO_CM, cm: x => x * 1000 };
@@ -196,6 +233,7 @@ const RE_UV = /^(\d+)\t([-\d.eE+]+)\t([-\d.eE+]+)\t([-\d.eE+]+)\t([^\t]*)\t([^\t
 
 const RE_SCF = /SCF Done:\s+E\((\S+)\)\s+=\s+(-?\d+\.\d+)/;
 const RE_NUM = /=\s+(-?\d+\.\d+)/;
+const RE_TDM = /^\s+(\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$/;
 const LATE = ['term', 'elapsed', 'zpc', 'ezpe', 'enth', 'gibbs', 'hasFreq', 'nimag', 'optDone'];
 
 // Gaussian は長いルート行を一定幅で折り返す（単語の途中でも切れる）。
@@ -211,10 +249,15 @@ class Parser {
     this.nalpha = null; this.nbeta = null;
     this.groups = []; this.group = null; this.cur = null; this.lastN = Infinity;
     this.job = {}; this.ver = null; this.rs = 0; this.routeBuf = [];
+    this.gm = 0; this.gmKind = ''; this.atoms = [];        // 座標の表の読み取り状態
+    this.tm = 0; this.tdmBuf = null;                       // 遷移双極子モーメントの読み取り状態
   }
   newGroup(pre) {
     this.group = { states: [], nalpha: this.nalpha, nbeta: this.nbeta, pre: !!pre,
-                   info: { ...this.job, ver: this.ver }, job: this.job };
+                   info: { ...this.job, ver: this.ver }, job: this.job,
+                   geom: pre ? null : (this.job.geomStd || this.job.geomInp || null),
+                   tdm: pre ? null : this.tdmBuf };
+    this.tdmBuf = null;
     this.groups.push(this.group); this.lastN = 0;
   }
   // 計算条件（ルート行・電荷・SCF エネルギーなど）
@@ -250,8 +293,35 @@ class Parser {
       for (const t of s.slice(s.indexOf('--') + 2).trim().split(/\s+/)) if (parseFloat(t) < 0) j.nimag = (j.nimag || 0) + 1;
     }
     else if (s.includes('Optimization completed')) j.optDone = true;
+    else if (s.includes('orientation:')) {
+      const m = /^\s*(Input|Z-Matrix|Standard) orientation:\s*$/.exec(s);
+      if (m) { this.gm = 1; this.gmKind = m[1]; this.atoms = []; }
+    }
+    else if (s.includes('transition electric dipole moments')) { this.tm = 1; this.tdmBuf = {}; }
+  }
+  // 座標の表: 「orientation:」の下に 罫線・見出し2行・罫線・原子の行・罫線 が並ぶ
+  readGeom(s) {
+    if (s.startsWith(' ---')) {
+      if (++this.gm < 4) return;
+      this.gm = 0;
+      // 双極子モーメントは Standard orientation の座標系。NoSymm では Input orientation のみ出力される
+      if (this.gmKind === 'Standard') this.job.geomStd = this.atoms;
+      else { this.job.geomInp = this.atoms; this.job.geomStd = null; }
+    } else if (this.gm === 3) {
+      const p = s.trim().split(/\s+/).map(Number);
+      if (p.length >= 5 && p[1] > 0) this.atoms.push([p[1], ...p.slice(-3)]);   // [原子番号, x, y, z]
+    } else if (this.gm === 1) this.gm = 0;
+  }
+  readTdm(s) {
+    if (this.tm === 1) { this.tm = s.includes('state') ? 2 : 0; return this.tm === 2; }
+    const m = RE_TDM.exec(s);
+    if (!m) { this.tm = 0; return false; }
+    this.tdmBuf[+m[1]] = [+m[2], +m[3], +m[4]];
+    return true;
   }
   line(s) {
+    if (this.gm) { this.readGeom(s); return; }
+    if (this.tm && this.readTdm(s)) return;
     // ルート行: ダッシュ線の直後の '#' で始まる行（複数行に続くことがある）
     if (this.rs === 2) {
       if (s.startsWith(' ---')) { this.rs = 0; this.job.route = joinRoute(this.routeBuf); }
@@ -353,7 +423,8 @@ function buildRows(group, thr) {
       (pct >= thr ? major : minor).push(`${lab} (${pct}%)`);
     }
     return { n: s.n, cm, ev: s.ev, nm: cm > 0 ? 1e7 / cm : Infinity, f: s.f, sym: s.sym,
-             major: major.join(', '), minor: minor.join(', ') };
+             major: major.join(', '), minor: minor.join(', '),
+             mu: (group.tdm && group.tdm[s.n]) || null };
   });
 }
 
@@ -505,6 +576,12 @@ const I18N = {
     i_term: '終了状態', tOk: '正常終了', tErr: '異常終了', tNone: '終了記録なし（途中までのログ）',
     i_elapsed: '経過時間', elapsed: '{0}{1}時間 {2}分', days: '{0}日 ',
     i_note: '備考', noteUV: 'GaussSum 形式のテーブルのため、計算条件の情報はありません',
+    tdmTitle: '遷移双極子モーメント', tdmState: '表示する状態', tdmScale: '矢印の倍率', tdmDeg: '縮退した状態も表示',
+    tdmBoth: '両矢印', tdmShowH: '水素原子', tdmLabels: 'ラベルと座標軸', tdmReset: 'リセット',
+    tdmHint: 'ドラッグで回転、ホイールで拡大・縮小します。遷移テーブルの行をクリックしても状態を選べます。',
+    tdmNote: '座標系は Gaussian の Standard orientation（NoSymm では Input orientation）です。矢印の長さは |μ| に比例し、矢印は分子の中心に置いています。向き（符号）は任意です。',
+    tdmNoData: 'このファイルには分子の座標か遷移双極子モーメントがないため、表示できません。',
+    tdmWeak: '|μ| が非常に小さいため、矢印は表示されません。',
   },
   en: {
     docTitle: 'TDDFT Spectrum', title: 'TDDFT Spectrum',
@@ -542,6 +619,12 @@ const I18N = {
     i_term: 'Termination', tOk: 'Normal', tErr: 'Error', tNone: 'No termination record (incomplete log)',
     i_elapsed: 'Elapsed time', elapsed: '{0}{1} h {2} min', days: '{0} d ',
     i_note: 'Note', noteUV: 'This is a GaussSum-format table, so no calculation details are available',
+    tdmTitle: 'Transition dipole moment', tdmState: 'State', tdmScale: 'Arrow scale', tdmDeg: 'Include degenerate states',
+    tdmBoth: 'Double-headed', tdmShowH: 'Hydrogens', tdmLabels: 'Labels and axes', tdmReset: 'Reset',
+    tdmHint: 'Drag to rotate, use the wheel to zoom. You can also pick a state by clicking a row of the transition table.',
+    tdmNote: 'Coordinates are in the Gaussian standard orientation (input orientation with NoSymm). The arrow length is proportional to |μ| and the arrow is centred on the molecule. Its direction (sign) is arbitrary.',
+    tdmNoData: 'This file has no molecular coordinates or transition dipole moments, so nothing can be shown.',
+    tdmWeak: '|μ| is very small, so no arrow is drawn.',
   },
 };
 let LANG = 'ja';
@@ -571,10 +654,11 @@ const emptyMsg = (key, warn) => `<div class="empty"${warn ? ' style="color:var(-
 function renderTable() {
   const body = $('tbl').tBodies[0];
   body.innerHTML = S.rows.map(r =>
-    `<tr><td class="num">${r.n}</td><td class="num">${r.cm.toFixed(2)}</td><td class="num">${r.ev.toFixed(4)}</td>` +
+    `<tr data-n="${r.n}"><td class="num">${r.n}</td><td class="num">${r.cm.toFixed(2)}</td><td class="num">${r.ev.toFixed(4)}</td>` +
     `<td class="num">${isFinite(r.nm) ? r.nm.toFixed(2) : '–'}</td><td class="num">${r.f.toFixed(4)}</td><td>${esc(r.sym)}</td>` +
     `<td class="c">${esc(r.major)}</td><td class="c minor">${esc(r.minor)}</td></tr>`).join('');
   $('count').textContent = S.rows.length ? t('count', S.rows.length) : '';
+  highlightRow();
 }
 
 const clamp = (v, lo, hi, def) => { v = parseFloat(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
@@ -777,7 +861,7 @@ async function handleFile(file) {
     $('prog').hidden = true;
     if (!groups.length) {
       S.groups = []; S.rows = []; S.spec = null; S.emptyKey = 'noExcited';
-      renderInfo(); renderTable(); renderChart(); fillBlocks(); updateButtons();
+      renderInfo(); renderTable(); renderChart(); fillBlocks(); updateButtons(); setupTdm();
       setStatus(() => t('noExcitedStatus'), true);
       return;
     }
@@ -790,11 +874,281 @@ async function handleFile(file) {
     });
     S.rows = buildRows(g, parseFloat($('thr').value) || 0);
     autoRange();
-    renderInfo(); renderTable(); renderChart();
+    renderInfo(); renderTable(); renderChart(); setupTdm();
   } catch (e) {
     $('prog').hidden = true;
     setStatus(() => t('loadFail', e.message), true);
   }
+}
+
+/* ================= 遷移双極子モーメントの 3D 表示 ================= */
+const AU_TO_DEBYE = 2.541746;
+const MU_MIN = 0.05;                       // これより小さい |μ| (a.u.) は矢印を描かない
+// 共有結合半径 (Å, 原子番号順)。結合の判定と球の大きさに使う。
+const RCOV = [0, 0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57, 0.58,
+  1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06,
+  2.03, 1.76, 1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32, 1.22, 1.22, 1.20, 1.19, 1.20, 1.20, 1.16,
+  2.20, 1.95, 1.90, 1.75, 1.64, 1.54, 1.47, 1.46, 1.42, 1.39, 1.45, 1.44, 1.42, 1.39, 1.39, 1.38, 1.39, 1.40,
+  2.44, 2.15, 2.07, 2.04, 2.03, 2.01, 1.99, 1.98, 1.98, 1.96, 1.94, 1.92, 1.92, 1.89, 1.90, 1.87, 1.87,
+  1.75, 1.70, 1.62, 1.51, 1.44, 1.41, 1.36, 1.36, 1.32, 1.45, 1.46, 1.48, 1.40, 1.50, 1.50,
+  2.60, 2.21, 2.15, 2.06, 2.00, 1.96, 1.90, 1.87, 1.80, 1.69];
+const ATOM_COLOR = { 1: '#e6e9ee', 5: '#f2a5a5', 6: '#868d98', 7: '#3a58d8', 8: '#df3a3a', 9: '#6ccc48', 14: '#d3a97e',
+  15: '#f2881f', 16: '#e5c21a', 17: '#33bf33', 26: '#d9622f', 27: '#e58a9c', 28: '#4cc44c', 29: '#c57d32', 30: '#7b7fae',
+  35: '#a4392a', 44: '#258d8d', 45: '#0c7b8a', 46: '#006a86', 47: '#b9bec6', 53: '#8c1d93', 77: '#1b5486', 78: '#c9cbd9', 79: '#f0c420' };
+const atomColor = z => ATOM_COLOR[z] || (z >= 57 && z <= 71 ? '#45bcd2' : '#aa78c0');
+const ARROW_COLORS = ['#f06a00', '#0f9158', '#9b36bd', '#d3125a'];
+const TD = { mol: null, sel: null, rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], zoom: 1, frame: 0 };
+
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function shade(hex, k) {                    // k > 0 で白に、k < 0 で黒に近づける
+  const n = parseInt(hex.slice(1), 16), to = k > 0 ? 255 : 0, a = Math.abs(k);
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (to - v) * a));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function buildMolecule(atoms) {
+  const n = atoms.length;
+  const c = [1, 2, 3].map(k => atoms.reduce((s, a) => s + a[k], 0) / n);   // 重心（原子位置の平均）
+  const Z = atoms.map(a => a[0]);
+  const pos = atoms.map(a => [a[1] - c[0], a[2] - c[1], a[3] - c[2]]);
+  const radius = Math.max(...pos.map(p => Math.hypot(...p))) + 1.2;
+  const spread = [0, 1, 2].map(k => Math.max(...pos.map(p => p[k])) - Math.min(...pos.map(p => p[k])));
+  const bonds = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const max = (RCOV[Z[i]] || 1.6) + (RCOV[Z[j]] || 1.6) + 0.45;
+      const dx = pos[i][0] - pos[j][0];
+      if (dx > max || dx < -max) continue;
+      const d = Math.hypot(dx, pos[i][1] - pos[j][1], pos[i][2] - pos[j][2]);
+      if (d < max && d > 0.4) bonds.push([i, j]);
+    }
+  }
+  return { Z, pos, bonds, radius, spread };
+}
+
+// h: 画面の右向きにする軸, v: 上向きにする軸 (0=X, 1=Y, 2=Z)
+function setView(h, v) {
+  const e = i => [0, 1, 2].map(k => (k === i ? 1 : 0));
+  TD.rot = [e(h), e(v), cross3(e(h), e(v))];
+}
+function autoView() {                        // 分子が一番広く見える向き
+  const order = [0, 1, 2].sort((a, b) => TD.mol.spread[b] - TD.mol.spread[a]);
+  setView(order[0], order[1]);
+}
+function rotateView(ax, ay) {                // 画面の横軸まわりに ax, 縦軸まわりに ay
+  const [x, y, z] = TD.rot;
+  const cy = Math.cos(ay), sy = Math.sin(ay);
+  const x1 = x.map((v, i) => cy * v + sy * z[i]), z1 = z.map((v, i) => cy * v - sy * x[i]);
+  const cx = Math.cos(ax), sx = Math.sin(ax);
+  const y2 = y.map((v, i) => cx * v - sx * z1[i]);
+  // 誤差がたまらないように正規直交化
+  const nx = x1.map(v => v / Math.hypot(...x1));
+  const d = dot3(y2, nx), yo = y2.map((v, i) => v - d * nx[i]);
+  const ny = yo.map(v => v / Math.hypot(...yo));
+  TD.rot = [nx, ny, cross3(nx, ny)];
+}
+
+function tdmShownRows() {
+  const sel = S.rows.find(r => r.n === TD.sel);
+  if (!sel || !sel.mu) return [];
+  if (!$('tdmDeg').checked) return [sel];
+  // 縮退した状態（同じ励起エネルギー）も一緒に表示
+  return [sel, ...S.rows.filter(r => r.n !== sel.n && r.mu && Math.abs(r.ev - sel.ev) <= 0.0002)];
+}
+
+function drawArrow(ctx, a, b, color, scale, both) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+  const w = Math.min(7, Math.max(3, 0.18 * scale));
+  ctx.lineCap = 'butt';
+  if (d < 3 * w) {                           // 視線方向を向いているときは丸印
+    const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+    ctx.beginPath(); ctx.arc(x, y, 2.2 * w, 0, 7); ctx.lineWidth = w * 0.8; ctx.strokeStyle = color; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 0.7 * w, 0, 7); ctx.fillStyle = color; ctx.fill();
+    return;
+  }
+  const ux = dx / d, uy = dy / d, head = Math.min(w * 3.6, d * 0.4);
+  const from = both ? [a[0] + ux * head, a[1] + uy * head] : a;
+  const to = [b[0] - ux * head, b[1] - uy * head];
+  const tip = (p, s) => {
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+    ctx.lineTo(p[0] - s * ux * head - uy * head * 0.55, p[1] - s * uy * head + ux * head * 0.55);
+    ctx.lineTo(p[0] - s * ux * head + uy * head * 0.55, p[1] - s * uy * head - ux * head * 0.55);
+    ctx.closePath();
+  };
+  // 白いふち取りで分子と重なっても見えるようにする
+  ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.lineWidth = w + 3; ctx.stroke();
+  ctx.lineWidth = 3; tip(b, 1); ctx.stroke(); if (both) { tip(a, -1); ctx.stroke(); }
+  ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.lineWidth = w; ctx.stroke();
+  tip(b, 1); ctx.fill(); if (both) { tip(a, -1); ctx.fill(); }
+}
+
+function drawTdm(ctx, W, H, fg, bg) {
+  const mol = TD.mol, R = TD.rot;
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); }
+  const s = Math.min(W, H) / 2 / mol.radius * TD.zoom;       // px / Å
+  const proj = p => [W / 2 + dot3(R[0], p) * s, H / 2 - dot3(R[1], p) * s, dot3(R[2], p)];
+  const showH = $('tdmH').checked;
+  const hidden = i => !showH && mol.Z[i] === 1;
+  const P = mol.pos.map(proj);
+  const items = [];
+  for (const [i, j] of mol.bonds) {
+    if (hidden(i) || hidden(j)) continue;
+    const mid = [(P[i][0] + P[j][0]) / 2, (P[i][1] + P[j][1]) / 2];
+    items.push({ d: (3 * P[i][2] + P[j][2]) / 4, a: P[i], b: mid, c: atomColor(mol.Z[i]) });
+    items.push({ d: (3 * P[j][2] + P[i][2]) / 4, a: P[j], b: mid, c: atomColor(mol.Z[j]) });
+  }
+  mol.Z.forEach((z, i) => { if (!hidden(i)) items.push({ d: P[i][2], i }); });
+  items.sort((p, q) => p.d - q.d);                           // 奥から順に描く
+  ctx.lineCap = 'round';
+  for (const it of items) {
+    if (it.i === undefined) {
+      ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
+      ctx.strokeStyle = shade(it.c, -0.12); ctx.lineWidth = Math.max(1, 0.17 * s); ctx.stroke();
+    } else {
+      const z = mol.Z[it.i], [x, y] = P[it.i], r = Math.max(1, (0.4 * (RCOV[z] || 1.6) + 0.05) * s);
+      const col = atomColor(z), g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+      g.addColorStop(0, shade(col, 0.55)); g.addColorStop(0.65, col); g.addColorStop(1, shade(col, -0.35));
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = g; ctx.fill();
+    }
+  }
+
+  const shown = tdmShownRows();
+  const muMax = Math.max(...S.rows.filter(r => r.mu).map(r => Math.hypot(...r.mu)), MU_MIN);
+  const mul = clamp($('tdmScale').value, 0.1, 10, 1), both = $('tdmBoth').checked;
+  shown.forEach((r, k) => {
+    const len = Math.hypot(...r.mu);
+    if (len < MU_MIN) return;
+    // 長さは |μ| に比例（全状態で最大の |μ| が分子の大きさの約 6 割）
+    const half = len / muMax * 0.6 * mol.radius * mul;
+    const v = r.mu.map(x => x / len * half);
+    drawArrow(ctx, proj(v.map(x => -x)), proj(v), ARROW_COLORS[k % ARROW_COLORS.length], s, both);
+  });
+
+  if (!$('tdmLabels').checked) return;
+  ctx.font = '13px Helvetica, Arial, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  shown.forEach((r, k) => {
+    const y = 18 + k * 19;
+    ctx.fillStyle = ARROW_COLORS[k % ARROW_COLORS.length]; ctx.fillRect(12, y - 2.5, 18, 5);
+    ctx.fillStyle = fg; ctx.fillText(`State ${r.n}   ${r.nm.toFixed(1)} nm   f = ${r.f.toFixed(4)}`, 38, y);
+  });
+  const o = [40, H - 40];                                    // 座標軸
+  ctx.textAlign = 'center'; ctx.lineWidth = 2;
+  [['X', '#d33a3a'], ['Y', '#22933a'], ['Z', '#2f68d8']]
+    .map(([name, c], i) => ({ name, c, x: R[0][i], y: R[1][i], z: R[2][i] }))
+    .sort((p, q) => p.z - q.z)
+    .forEach(a => {
+      ctx.strokeStyle = a.c; ctx.fillStyle = a.c;
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[0] + a.x * 24, o[1] - a.y * 24); ctx.stroke();
+      ctx.fillText(a.name, o[0] + a.x * 33, o[1] - a.y * 33);
+    });
+}
+
+function renderTdmCanvas() {
+  const cv = $('tdmCanvas');
+  if (!TD.mol || !cv.clientWidth) return;
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  drawTdm(ctx, w, h, (darkPref() ? PAL_DARK : PAL_LIGHT).fg, null);
+}
+const scheduleTdm = () => { if (!TD.frame) TD.frame = requestAnimationFrame(() => { TD.frame = 0; renderTdmCanvas(); }); };
+
+function highlightRow() {
+  const tbl = $('tbl');
+  tbl.classList.toggle('pick', !!TD.mol);
+  for (const tr of tbl.tBodies[0].rows) tr.classList.toggle('sel', !!TD.mol && +tr.dataset.n === TD.sel);
+}
+
+function renderTdm() {
+  const g = S.groups[S.gi];
+  $('tdmCard').hidden = !g;
+  highlightRow();
+  if (!g) return;
+  const ok = !!TD.mol;
+  $('tdmBody').hidden = !ok;
+  $('dlTdm').disabled = !ok;
+  if (!ok) { $('tdmMsg').textContent = t('tdmNoData'); return; }
+  const sel = $('tdmSel');
+  sel.innerHTML = S.rows.filter(r => r.mu).map(r =>
+    `<option value="${r.n}">${r.n}:  ${r.nm.toFixed(1)} nm,  f = ${r.f.toFixed(4)},  ${esc(r.sym)}</option>`).join('');
+  sel.value = TD.sel;
+  const shown = tdmShownRows();
+  $('tdmVals').innerHTML = shown.map((r, k) => {
+    const len = Math.hypot(...r.mu);
+    return `<tr><td><span class="swatch" style="background:${ARROW_COLORS[k % ARROW_COLORS.length]}"></span>${r.n}</td>` +
+      r.mu.map(v => `<td class="num">${v.toFixed(4)}</td>`).join('') +
+      `<td class="num">${len.toFixed(4)}</td><td class="num">${(len * AU_TO_DEBYE).toFixed(3)}</td><td class="num">${r.f.toFixed(4)}</td></tr>`;
+  }).join('');
+  $('tdmMsg').textContent = shown.every(r => Math.hypot(...r.mu) < MU_MIN) ? t('tdmWeak') : '';
+  renderTdmCanvas();
+}
+
+function selectState(n) {
+  if (!TD.mol || !S.rows.some(r => r.n === n && r.mu)) return;
+  TD.sel = n;
+  renderTdm();
+}
+
+// ファイルや計算ブロックが変わったときに作り直す
+function setupTdm() {
+  const g = S.groups[S.gi];
+  const withMu = S.rows.filter(r => r.mu);
+  TD.mol = g && g.geom && g.geom.length && withMu.length ? buildMolecule(g.geom) : null;
+  TD.sel = null; TD.zoom = 1;
+  if (TD.mol) {
+    TD.sel = withMu.reduce((a, b) => (b.f > a.f ? b : a)).n;     // 最初は f が最大の状態
+    autoView();
+  }
+  renderTdm();
+}
+
+function exportTdmPNG() {
+  const cv = $('tdmCanvas'), w = cv.clientWidth, h = cv.clientHeight;
+  const out = document.createElement('canvas'); out.width = w * 3; out.height = h * 3;
+  const ctx = out.getContext('2d'); ctx.scale(3, 3);
+  drawTdm(ctx, w, h, PAL_LIGHT.fg, PAL_LIGHT.bg);
+  out.toBlob(b => download(`${baseName()}_TDM_state${TD.sel}.png`, b), 'image/png');
+}
+
+function initTdmEvents() {
+  const cv = $('tdmCanvas');
+  let last = null;
+  cv.addEventListener('pointerdown', e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!last || !TD.mol) return;
+    rotateView((e.clientY - last[1]) * 0.01, (e.clientX - last[0]) * 0.01);
+    last = [e.clientX, e.clientY];
+    scheduleTdm();
+  });
+  ['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, () => { last = null; }));
+  cv.addEventListener('wheel', e => {
+    if (!TD.mol) return;
+    e.preventDefault();
+    TD.zoom = Math.min(8, Math.max(0.2, TD.zoom * Math.exp(-e.deltaY * 0.001)));
+    scheduleTdm();
+  }, { passive: false });
+  document.querySelectorAll('[data-view]').forEach(b => {
+    b.onclick = () => {
+      if (!TD.mol) return;
+      const v = b.dataset.view;
+      if (v === 'xy') setView(0, 1); else if (v === 'xz') setView(0, 2); else if (v === 'yz') setView(1, 2);
+      else { autoView(); TD.zoom = 1; }
+      renderTdmCanvas();
+    };
+  });
+  $('tdmSel').onchange = e => selectState(+e.target.value);
+  ['tdmDeg', 'tdmBoth', 'tdmH', 'tdmLabels'].forEach(id => $(id).addEventListener('change', renderTdm));
+  $('tdmScale').addEventListener('input', renderTdmCanvas);
+  $('tbl').tBodies[0].addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) selectState(+tr.dataset.n); });
+  $('dlTdm').onclick = exportTdmPNG;
+  window.addEventListener('resize', scheduleTdm);
 }
 
 /* ================= 言語の適用 ================= */
@@ -807,7 +1161,7 @@ function applyLang(l) {
   document.querySelectorAll('[data-i18n-ph]').forEach(e => { e.placeholder = t(e.dataset.i18nPh); });
   document.querySelectorAll('.lang button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === l)));
   try { localStorage.setItem('tddft-lang', l); } catch (e) { /* ignore */ }
-  renderStatus(); fillBlocks(); renderInfo(); renderTable(); renderChart();
+  renderStatus(); fillBlocks(); renderInfo(); renderTable(); renderChart(); renderTdm();
 }
 function initialLang() {
   try { const s = localStorage.getItem('tddft-lang'); if (s === 'ja' || s === 'en') return s; } catch (e) { /* ignore */ }
@@ -858,7 +1212,7 @@ drop.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
 
-$('block').onchange = e => { S.gi = +e.target.value; recompute(); };
+$('block').onchange = e => { S.gi = +e.target.value; recompute(); setupTdm(); };
 $('unit').onchange = onUnitChange;
 $('rev').onchange = onRevToggle;
 ['figW', 'figH', 'fsTick', 'fsLabel', 'yMax', 'fMax'].forEach(id => $(id).addEventListener('input', renderChart));
@@ -873,7 +1227,8 @@ $('dlSpec').onclick = () => download(baseName() + '_spectrum.csv', new Blob([spe
 $('dlSvg').onclick = () => download(baseName() + '_spectrum.svg', new Blob([exportSVG()], { type: 'image/svg+xml' }));
 $('dlPng').onclick = exportPNG;
 document.querySelectorAll('.lang button').forEach(b => { b.onclick = () => applyLang(b.dataset.lang); });
-if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderChart);
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderChart(); renderTdmCanvas(); });
+initTdmEvents();
 $('ver').textContent = 'TDDFT Spectrum Viewer v' + APP_VERSION;
 applyLang(initialLang());
 </script>

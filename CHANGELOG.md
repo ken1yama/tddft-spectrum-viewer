@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-09
+
+### Added
+- Visualisation of transition dipole moments: rotatable 3D molecular view with an arrow for the selected state (degenerate states shown together), components and magnitude (a.u. / Debye), view presets, and PNG export.
+- A state can also be selected by clicking a row of the transition table.
+
 ## [0.1.0] - 2026-11-16
 
 First tagged release.
