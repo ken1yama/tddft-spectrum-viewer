@@ -179,6 +179,8 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
       <div class="row">
         <label class="field"><span data-i18n="tdmState"></span><select id="tdmSel"></select></label>
         <label class="field"><span data-i18n="tdmScale"></span><input type="number" id="tdmScale" step="0.1" min="0.1" max="10" value="1"></label>
+        <label class="field check"><input type="checkbox" id="tdmElec" checked><span data-i18n="tdmElec"></span></label>
+        <label class="field check"><input type="checkbox" id="tdmMag"><span data-i18n="tdmMag"></span></label>
         <label class="field check"><input type="checkbox" id="tdmDeg" checked><span data-i18n="tdmDeg"></span></label>
         <label class="field check"><input type="checkbox" id="tdmBoth"><span data-i18n="tdmBoth"></span></label>
         <label class="field check"><input type="checkbox" id="tdmH" checked><span data-i18n="tdmShowH"></span></label>
@@ -190,9 +192,13 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
       </div>
       <canvas id="tdmCanvas"></canvas>
       <p class="note" data-i18n="tdmHint"></p>
-      <div class="tdmtbl"><table><thead><tr>
+      <div class="tdmtbl" id="tdmElecTbl"><table><thead><tr>
         <th>State</th><th>μx (a.u.)</th><th>μy (a.u.)</th><th>μz (a.u.)</th><th>|μ| (a.u.)</th><th>|μ| (D)</th><th>f</th>
       </tr></thead><tbody id="tdmVals"></tbody></table></div>
+      <div class="tdmtbl" id="tdmMagTbl" hidden><table><thead><tr>
+        <th>State</th><th>Mx (a.u.)</th><th>My (a.u.)</th><th>Mz (a.u.)</th><th>|μ| (10⁻²⁰ esu·cm)</th><th>|m| (10⁻²⁰ erg/G)</th><th>θ(μ,m) (°)</th><th>R length (10⁻⁴⁰ cgs)</th><th>R velocity (10⁻⁴⁰ cgs)</th>
+      </tr></thead><tbody id="tdmMagVals"></tbody></table></div>
+      <p class="note" id="tdmMagNote" data-i18n="tdmMagNote" hidden></p>
       <p class="note" data-i18n="tdmNote"></p>
     </div>
     <div class="status" id="tdmMsg"></div>
@@ -233,7 +239,6 @@ const RE_UV = /^(\d+)\t([-\d.eE+]+)\t([-\d.eE+]+)\t([-\d.eE+]+)\t([^\t]*)\t([^\t
 
 const RE_SCF = /SCF Done:\s+E\((\S+)\)\s+=\s+(-?\d+\.\d+)/;
 const RE_NUM = /=\s+(-?\d+\.\d+)/;
-const RE_TDM = /^\s+(\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$/;
 const LATE = ['term', 'elapsed', 'zpc', 'ezpe', 'enth', 'gibbs', 'hasFreq', 'nimag', 'optDone'];
 
 // Gaussian は長いルート行を一定幅で折り返す（単語の途中でも切れる）。
@@ -250,14 +255,14 @@ class Parser {
     this.groups = []; this.group = null; this.cur = null; this.lastN = Infinity;
     this.job = {}; this.ver = null; this.rs = 0; this.routeBuf = [];
     this.gm = 0; this.gmKind = ''; this.atoms = [];        // 座標の表の読み取り状態
-    this.tm = 0; this.tdmBuf = null;                       // 遷移双極子モーメントの読み取り状態
+    this.tm = ''; this.tmHead = false; this.mom = null;    // 遷移モーメント・旋光強度の表の読み取り状態
   }
   newGroup(pre) {
     this.group = { states: [], nalpha: this.nalpha, nbeta: this.nbeta, pre: !!pre,
                    info: { ...this.job, ver: this.ver }, job: this.job,
                    geom: pre ? null : (this.job.geomStd || this.job.geomInp || null),
-                   tdm: pre ? null : this.tdmBuf };
-    this.tdmBuf = null;
+                   mom: pre ? null : this.mom };
+    this.mom = null;
     this.groups.push(this.group); this.lastN = 0;
   }
   // 計算条件（ルート行・電荷・SCF エネルギーなど）
@@ -297,7 +302,10 @@ class Parser {
       const m = /^\s*(Input|Z-Matrix|Standard) orientation:\s*$/.exec(s);
       if (m) { this.gm = 1; this.gmKind = m[1]; this.atoms = []; }
     }
-    else if (s.includes('transition electric dipole moments')) { this.tm = 1; this.tdmBuf = {}; }
+    else if (s.includes('transition electric dipole moments')) { this.mom = {}; this.startMom('mu', true); }
+    else if (s.includes('transition magnetic dipole moments')) this.startMom('mm', true);
+    else if (s.includes('R(velocity)') && s.includes('state')) this.startMom('rvel', false);
+    else if (s.includes('R(length)') && s.includes('state')) this.startMom('rlen', false);
   }
   // 座標の表: 「orientation:」の下に 罫線・見出し2行・罫線・原子の行・罫線 が並ぶ
   readGeom(s) {
@@ -312,16 +320,25 @@ class Parser {
       if (p.length >= 5 && p[1] > 0) this.atoms.push([p[1], ...p.slice(-3)]);   // [原子番号, x, y, z]
     } else if (this.gm === 1) this.gm = 0;
   }
-  readTdm(s) {
-    if (this.tm === 1) { this.tm = s.includes('state') ? 2 : 0; return this.tm === 2; }
-    const m = RE_TDM.exec(s);
-    if (!m) { this.tm = 0; return false; }
-    this.tdmBuf[+m[1]] = [+m[2], +m[3], +m[4]];
+  startMom(key, expectHeader) {
+    this.mom = this.mom || {};
+    this.mom[key] = {}; this.tm = key; this.tmHead = expectHeader;
+  }
+  // mu, mm: 状態番号 X Y Z …  ／  rvel, rlen: 状態番号 XX YY ZZ R …
+  readMom(s) {
+    if (this.tmHead) {
+      this.tmHead = false;
+      if (s.includes('state')) return true;
+      this.tm = ''; return false;
+    }
+    const p = s.trim().split(/\s+/), v = p.slice(1).map(Number);
+    if (p.length < 4 || !/^\d+$/.test(p[0]) || !v.every(Number.isFinite)) { this.tm = ''; return false; }
+    this.mom[this.tm][+p[0]] = this.tm === 'mu' || this.tm === 'mm' ? v.slice(0, 3) : v[3];
     return true;
   }
   line(s) {
     if (this.gm) { this.readGeom(s); return; }
-    if (this.tm && this.readTdm(s)) return;
+    if (this.tm && this.readMom(s)) return;
     // ルート行: ダッシュ線の直後の '#' で始まる行（複数行に続くことがある）
     if (this.rs === 2) {
       if (s.startsWith(' ---')) { this.rs = 0; this.job.route = joinRoute(this.routeBuf); }
@@ -424,7 +441,8 @@ function buildRows(group, thr) {
     }
     return { n: s.n, cm, ev: s.ev, nm: cm > 0 ? 1e7 / cm : Infinity, f: s.f, sym: s.sym,
              major: major.join(', '), minor: minor.join(', '),
-             mu: (group.tdm && group.tdm[s.n]) || null };
+             mu: group.mom?.mu?.[s.n] || null, mm: group.mom?.mm?.[s.n] || null,
+             rlen: group.mom?.rlen?.[s.n] ?? null, rvel: group.mom?.rvel?.[s.n] ?? null };
   });
 }
 
@@ -579,9 +597,11 @@ const I18N = {
     tdmTitle: '遷移双極子モーメント', tdmState: '表示する状態', tdmScale: '矢印の倍率', tdmDeg: '縮退した状態も表示',
     tdmBoth: '両矢印', tdmShowH: '水素原子', tdmLabels: 'ラベルと座標軸', tdmReset: 'リセット',
     tdmHint: 'ドラッグで回転、ホイールで拡大・縮小します。遷移テーブルの行をクリックしても状態を選べます。',
-    tdmNote: '座標系は Gaussian の Standard orientation（NoSymm では Input orientation）です。矢印の長さは |μ| に比例し、矢印は分子の中心に置いています。向き（符号）は任意です。',
+    tdmNote: '座標系は Gaussian の Standard orientation（NoSymm では Input orientation）です。矢印の長さは |μ| に比例し、矢印は分子の中心に置いています。向き（符号）は任意です。視線方向を向く矢印は ⊙（手前向き）、⊗（奥向き）で表します。',
     tdmNoData: 'このファイルには分子の座標か遷移双極子モーメントがないため、表示できません。',
-    tdmWeak: '|μ| が非常に小さいため、矢印は表示されません。',
+    tdmWeak: '{0} が非常に小さいため、その矢印は表示されません。',
+    tdmElec: '電気 (μ)', tdmMag: '磁気 (m)',
+    tdmMagNote: 'Mx, My, Mz は Gaussian の出力値です。磁気遷移双極子は m = −M/2 (a.u.) とし、m の矢印と θ は R(length) = |μ||m|cosθ が成り立つ向きで示しています。μ と m の符号は同時に反転するので、両者のなす角には意味があります。電気と磁気の矢印は別々の縮尺なので、長さを互いに比べることはできません。重なる場合は横にずらして描きます。m と R(length) は原点の取り方に依存します（R(velocity) は依存しません）。',
   },
   en: {
     docTitle: 'TDDFT Spectrum', title: 'TDDFT Spectrum',
@@ -622,9 +642,11 @@ const I18N = {
     tdmTitle: 'Transition dipole moment', tdmState: 'State', tdmScale: 'Arrow scale', tdmDeg: 'Include degenerate states',
     tdmBoth: 'Double-headed', tdmShowH: 'Hydrogens', tdmLabels: 'Labels and axes', tdmReset: 'Reset',
     tdmHint: 'Drag to rotate, use the wheel to zoom. You can also pick a state by clicking a row of the transition table.',
-    tdmNote: 'Coordinates are in the Gaussian standard orientation (input orientation with NoSymm). The arrow length is proportional to |μ| and the arrow is centred on the molecule. Its direction (sign) is arbitrary.',
+    tdmNote: 'Coordinates are in the Gaussian standard orientation (input orientation with NoSymm). The arrow length is proportional to |μ| and the arrow is centred on the molecule. Its direction (sign) is arbitrary. An arrow along the line of sight is drawn as ⊙ (towards you) or ⊗ (away).',
     tdmNoData: 'This file has no molecular coordinates or transition dipole moments, so nothing can be shown.',
-    tdmWeak: '|μ| is very small, so no arrow is drawn.',
+    tdmWeak: '{0} is very small, so its arrow is not drawn.',
+    tdmElec: 'Electric (μ)', tdmMag: 'Magnetic (m)',
+    tdmMagNote: 'Mx, My, Mz are the values printed by Gaussian. The magnetic transition dipole is m = −M/2 (a.u.); the m arrow and θ use the direction for which R(length) = |μ||m|cosθ. The signs of μ and m flip together, so the angle between them is meaningful. Electric and magnetic arrows have separate scales, so their lengths cannot be compared. Overlapping arrows are drawn side by side. m and R(length) depend on the choice of origin (R(velocity) does not).',
   },
 };
 let LANG = 'ja';
@@ -884,6 +906,9 @@ async function handleFile(file) {
 /* ================= 遷移双極子モーメントの 3D 表示 ================= */
 const AU_TO_DEBYE = 2.541746;
 const MU_MIN = 0.05;                       // これより小さい |μ| (a.u.) は矢印を描かない
+const MM_MIN = 0.01;                       // 同じく磁気モーメント（出力値）
+const MU_E20 = 254.1746;                   // |μ|: a.u. → 10^-20 esu cm
+const MM_E20 = 0.927401;                   // |m|: Gaussian の出力値 → 10^-20 erg/G（出力値の 1/2 が a.u. の磁気双極子）
 // 共有結合半径 (Å, 原子番号順)。結合の判定と球の大きさに使う。
 const RCOV = [0, 0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57, 0.58,
   1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06,
@@ -896,7 +921,8 @@ const ATOM_COLOR = { 1: '#e6e9ee', 5: '#f2a5a5', 6: '#868d98', 7: '#3a58d8', 8: 
   15: '#f2881f', 16: '#e5c21a', 17: '#33bf33', 26: '#d9622f', 27: '#e58a9c', 28: '#4cc44c', 29: '#c57d32', 30: '#7b7fae',
   35: '#a4392a', 44: '#258d8d', 45: '#0c7b8a', 46: '#006a86', 47: '#b9bec6', 53: '#8c1d93', 77: '#1b5486', 78: '#c9cbd9', 79: '#f0c420' };
 const atomColor = z => ATOM_COLOR[z] || (z >= 57 && z <= 71 ? '#45bcd2' : '#aa78c0');
-const ARROW_COLORS = ['#f06a00', '#0f9158', '#9b36bd', '#d3125a'];
+const ARROW_COLORS = ['#f06a00', '#d3125a', '#b07d00', '#a8321f'];   // 電気（実線）
+const MAG_COLORS = ['#0f9158', '#7b2fbf', '#007c91', '#4453c7'];     // 磁気（破線）
 const TD = { mol: null, sel: null, rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], zoom: 1, frame: 0 };
 
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -957,19 +983,45 @@ function tdmShownRows() {
   return [sel, ...S.rows.filter(r => r.n !== sel.n && r.mu && Math.abs(r.ev - sel.ev) <= 0.0002)];
 }
 
-function drawArrow(ctx, a, b, color, scale, both) {
+const elecOn = () => $('tdmElec').checked;
+const magOn = () => $('tdmMag').checked && !$('tdmMag').disabled;
+const arrowWidth = scale => Math.min(7, Math.max(3, 0.18 * scale));
+
+// 電気・磁気遷移双極子のなす角（度）。Gaussian の出力値 M に対して m = -M/2 なので、
+// この角度で R(length) = |μ||m|cosθ が成り立つ。
+function emAngle(r) {
+  if (!r.mu || !r.mm) return null;
+  const a = Math.hypot(...r.mu), b = Math.hypot(...r.mm);
+  if (a < MM_MIN || b < MM_MIN) return null;
+  return Math.acos(Math.max(-1, Math.min(1, -dot3(r.mu, r.mm) / (a * b)))) * 180 / Math.PI;
+}
+
+// len3d: 回転・投影する前の矢印の長さ (px)
+function drawArrow(ctx, a, b, color, scale, both, dashed, len3d) {
   const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
-  const w = Math.min(7, Math.max(3, 0.18 * scale));
+  const w = arrowWidth(scale);
   ctx.lineCap = 'butt';
-  if (d < 3 * w) {                           // 視線方向を向いているときは丸印
-    const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
-    ctx.beginPath(); ctx.arc(x, y, 2.2 * w, 0, 7); ctx.lineWidth = w * 0.8; ctx.strokeStyle = color; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, 0.7 * w, 0, 7); ctx.fillStyle = color; ctx.fill();
+  if (d < 3 * w && len3d > 6 * w) {          // 視線方向を向いているときは丸印（⊙ 手前向き、⊗ 奥向き）
+    const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, r = 2.2 * w, c = r * 0.62;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
+    ctx.lineWidth = w * 0.8; ctx.strokeStyle = color; ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath();
+    if (both || b[2] >= a[2]) { ctx.arc(x, y, 0.7 * w, 0, 7); ctx.fill(); }
+    else {
+      ctx.moveTo(x - c, y - c); ctx.lineTo(x + c, y + c); ctx.moveTo(x + c, y - c); ctx.lineTo(x - c, y + c);
+      ctx.lineWidth = w * 0.6; ctx.stroke();
+    }
     return;
   }
+  if (d < 1) return;
   const ux = dx / d, uy = dy / d, head = Math.min(w * 3.6, d * 0.4);
   const from = both ? [a[0] + ux * head, a[1] + uy * head] : a;
   const to = [b[0] - ux * head, b[1] - uy * head];
+  const shaft = (width, dash) => {
+    ctx.setLineDash(dash);
+    ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.lineWidth = width; ctx.stroke();
+    ctx.setLineDash([]);
+  };
   const tip = (p, s) => {
     ctx.beginPath(); ctx.moveTo(p[0], p[1]);
     ctx.lineTo(p[0] - s * ux * head - uy * head * 0.55, p[1] - s * uy * head + ux * head * 0.55);
@@ -978,10 +1030,10 @@ function drawArrow(ctx, a, b, color, scale, both) {
   };
   // 白いふち取りで分子と重なっても見えるようにする
   ctx.strokeStyle = 'rgba(255,255,255,.85)';
-  ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.lineWidth = w + 3; ctx.stroke();
+  shaft(w + 3, []);
   ctx.lineWidth = 3; tip(b, 1); ctx.stroke(); if (both) { tip(a, -1); ctx.stroke(); }
   ctx.strokeStyle = color; ctx.fillStyle = color;
-  ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.lineWidth = w; ctx.stroke();
+  shaft(w, dashed ? [w * 1.8, w * 0.9] : []);
   tip(b, 1); ctx.fill(); if (both) { tip(a, -1); ctx.fill(); }
 }
 
@@ -1016,23 +1068,57 @@ function drawTdm(ctx, W, H, fg, bg) {
   }
 
   const shown = tdmShownRows();
-  const muMax = Math.max(...S.rows.filter(r => r.mu).map(r => Math.hypot(...r.mu)), MU_MIN);
-  const mul = clamp($('tdmScale').value, 0.1, 10, 1), both = $('tdmBoth').checked;
+  // 長さは |μ|, |m| に比例。電気と磁気はそれぞれ全状態の最大値が分子の大きさの約 6 割になる別々の縮尺
+  const maxOf = key => Math.max(...S.rows.filter(r => r[key]).map(r => Math.hypot(...r[key])), MU_MIN);
+  const muMax = maxOf('mu'), mmMax = maxOf('mm');
+  const mul = clamp($('tdmScale').value, 0.1, 10, 1);
+  const both = $('tdmBoth').checked && !magOn();            // 磁気も出すときは向きの関係が意味をもつので片矢印
+  const w = arrowWidth(s);
   shown.forEach((r, k) => {
+    let elec = null;
     const len = Math.hypot(...r.mu);
-    if (len < MU_MIN) return;
-    // 長さは |μ| に比例（全状態で最大の |μ| が分子の大きさの約 6 割）
-    const half = len / muMax * 0.6 * mol.radius * mul;
-    const v = r.mu.map(x => x / len * half);
-    drawArrow(ctx, proj(v.map(x => -x)), proj(v), ARROW_COLORS[k % ARROW_COLORS.length], s, both);
+    if (elecOn() && len >= MU_MIN) {
+      const half = len / muMax * 0.6 * mol.radius * mul;
+      const v = r.mu.map(x => x / len * half);
+      elec = [proj(v.map(x => -x)), proj(v)];
+      drawArrow(ctx, elec[0], elec[1], ARROW_COLORS[k % 4], s, both, false, 2 * half * s);
+    }
+    if (!magOn() || !r.mm) return;
+    const mlen = Math.hypot(...r.mm);
+    if (mlen < MM_MIN) return;
+    const half = mlen / mmMax * 0.6 * mol.radius * mul;
+    const v = r.mm.map(x => -x / mlen * half);               // m = -M/2 の向き
+    let a = proj(v.map(x => -x)), b = proj(v);
+    if (elec) {                                              // 電気の矢印と重なるときは横にずらす
+      const ex = elec[1][0] - elec[0][0], ey = elec[1][1] - elec[0][1], de = Math.hypot(ex, ey);
+      const mx = b[0] - a[0], my = b[1] - a[1], dm = Math.hypot(mx, my);
+      let ox = 0, oy = 0;
+      if (de < 3 * w && dm < 3 * w) ox = 5 * w;              // どちらも視線方向（丸印）
+      else if (de > 1 && dm > 1 && Math.abs(ex * my - ey * mx) / (de * dm) < 0.2) {
+        ox = -ey / de * 2.4 * w; oy = ex / de * 2.4 * w;
+      }
+      a = [a[0] + ox, a[1] + oy, a[2]]; b = [b[0] + ox, b[1] + oy, b[2]];
+    }
+    drawArrow(ctx, a, b, MAG_COLORS[k % 4], s, false, true, 2 * half * s);
   });
 
   if (!$('tdmLabels').checked) return;
   ctx.font = '13px Helvetica, Arial, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   shown.forEach((r, k) => {
     const y = 18 + k * 19;
-    ctx.fillStyle = ARROW_COLORS[k % ARROW_COLORS.length]; ctx.fillRect(12, y - 2.5, 18, 5);
-    ctx.fillStyle = fg; ctx.fillText(`State ${r.n}   ${r.nm.toFixed(1)} nm   f = ${r.f.toFixed(4)}`, 38, y);
+    let x = 12;
+    const key = (color, dash, text) => {
+      ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'butt'; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 18, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = fg; ctx.fillText(text, x + 23, y);
+      x += 23 + ctx.measureText(text).width + 10;
+    };
+    if (elecOn()) key(ARROW_COLORS[k % 4], [], 'μ');
+    if (magOn()) key(MAG_COLORS[k % 4], [7, 4], 'm');
+    const ang = magOn() ? emAngle(r) : null;
+    ctx.fillStyle = fg;
+    ctx.fillText(`State ${r.n}   ${r.nm.toFixed(1)} nm   f = ${r.f.toFixed(4)}` +
+      (ang === null ? '' : `   θ(μ,m) = ${ang.toFixed(0)}°`), x, y);
   });
   const o = [40, H - 40];                                    // 座標軸
   ctx.textAlign = 'center'; ctx.lineWidth = 2;
@@ -1075,18 +1161,31 @@ function renderTdm() {
   $('tdmBody').hidden = !ok;
   $('dlTdm').disabled = !ok;
   if (!ok) { $('tdmMsg').textContent = t('tdmNoData'); return; }
+  $('tdmMag').disabled = !S.rows.some(r => r.mm);
+  $('tdmBoth').disabled = magOn();
   const sel = $('tdmSel');
   sel.innerHTML = S.rows.filter(r => r.mu).map(r =>
     `<option value="${r.n}">${r.n}:  ${r.nm.toFixed(1)} nm,  f = ${r.f.toFixed(4)},  ${esc(r.sym)}</option>`).join('');
   sel.value = TD.sel;
   const shown = tdmShownRows();
+  $('tdmElecTbl').hidden = !elecOn();
+  $('tdmMagTbl').hidden = $('tdmMagNote').hidden = !magOn();
   $('tdmVals').innerHTML = shown.map((r, k) => {
     const len = Math.hypot(...r.mu);
-    return `<tr><td><span class="swatch" style="background:${ARROW_COLORS[k % ARROW_COLORS.length]}"></span>${r.n}</td>` +
+    return `<tr><td><span class="swatch" style="background:${ARROW_COLORS[k % 4]}"></span>${r.n}</td>` +
       r.mu.map(v => `<td class="num">${v.toFixed(4)}</td>`).join('') +
       `<td class="num">${len.toFixed(4)}</td><td class="num">${(len * AU_TO_DEBYE).toFixed(3)}</td><td class="num">${r.f.toFixed(4)}</td></tr>`;
   }).join('');
-  $('tdmMsg').textContent = shown.every(r => Math.hypot(...r.mu) < MU_MIN) ? t('tdmWeak') : '';
+  const num = (v, d) => `<td class="num">${v === null ? '–' : v.toFixed(d)}</td>`;
+  $('tdmMagVals').innerHTML = !magOn() ? '' : shown.filter(r => r.mm).map((r, k) =>
+    `<tr><td><span class="swatch" style="background:repeating-linear-gradient(90deg,${MAG_COLORS[k % 4]} 0 5px,transparent 5px 7px)"></span>${r.n}</td>` +
+    r.mm.map(v => num(v, 4)).join('') +
+    num(Math.hypot(...r.mu) * MU_E20, 2) + num(Math.hypot(...r.mm) * MM_E20, 4) +
+    num(emAngle(r), 1) + num(r.rlen, 4) + num(r.rvel, 4) + '</tr>').join('');
+  const weak = [];
+  if (elecOn() && shown.every(r => Math.hypot(...r.mu) < MU_MIN)) weak.push('μ');
+  if (magOn() && shown.every(r => !r.mm || Math.hypot(...r.mm) < MM_MIN)) weak.push('m');
+  $('tdmMsg').textContent = weak.length ? t('tdmWeak', weak.join(', ')) : '';
   renderTdmCanvas();
 }
 
@@ -1144,7 +1243,7 @@ function initTdmEvents() {
     };
   });
   $('tdmSel').onchange = e => selectState(+e.target.value);
-  ['tdmDeg', 'tdmBoth', 'tdmH', 'tdmLabels'].forEach(id => $(id).addEventListener('change', renderTdm));
+  ['tdmElec', 'tdmMag', 'tdmDeg', 'tdmBoth', 'tdmH', 'tdmLabels'].forEach(id => $(id).addEventListener('change', renderTdm));
   $('tdmScale').addEventListener('input', renderTdmCanvas);
   $('tbl').tBodies[0].addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) selectState(+tr.dataset.n); });
   $('dlTdm').onclick = exportTdmPNG;

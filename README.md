@@ -26,6 +26,7 @@ A browser-based tool that reads the TDDFT output (`.out` / `.log`) of Gaussian a
 - **Calculation details** – route section, functional, basis set, solvent model, charge, multiplicity, formula, point group, number of basis functions, electrons / HOMO number, SCF and TD energies, and, when present, ZPE, enthalpy, Gibbs energy, imaginary frequencies, optimization status, termination status and elapsed time.
 - **Spectrum** – Gaussian or Lorentzian band shape; x axis in nm, eV or 10³ cm⁻¹; left / right edge, FWHM (cm⁻¹ or eV), optional reversed x axis; optional y-axis maxima for ε and for the oscillator-strength bars; figure width / height and font sizes. The range is adjusted automatically every time a file is loaded.
 - **Transition dipole moments** – a rotatable 3D molecular view with an arrow for the selected state (degenerate states together), components and magnitude in a.u. and Debye, and PNG export. The arrow length is proportional to |μ|; its sign is arbitrary. Coordinates are in the Gaussian standard orientation (input orientation with `NoSymm`).
+- **Magnetic transition dipole moments** (optional) – dashed arrows for m, with the angle θ(μ,m), |μ| and |m| in cgs units, and the rotatory strengths R(length) and R(velocity) from the output. With M the vector printed by Gaussian, m = −M/2 (a.u.), so that R(length) = |μ||m|cosθ. Electric and magnetic arrows have separate scales. m and R(length) depend on the choice of origin.
 - **Download** – transition table (CSV), spectrum figure (PNG / SVG), spectrum data (CSV).
 - **Languages** – Japanese and English.
 - Optimization or multi-step jobs: each block of excited states is detected and can be selected (the last block is shown by default). Open-shell (UKS) output is supported.
@@ -73,6 +74,7 @@ Gaussian の TDDFT 計算の出力ファイル（`.out` / `.log`）を読み込�
 - **計算の詳細**: ルート行、汎関数、基底関数、溶媒モデル、電荷、多重度、分子式、点群、基底関数の数、電子数と HOMO 番号、SCF と TD のエネルギー。あれば、ZPE、エンタルピー、ギブズエネルギー、虚振動数、最適化の収束、終了状態、経過時間も表示します。
 - **スペクトル**: ガウス型またはローレンツ型。横軸は nm、eV、10³ cm⁻¹ から選択。左端・右端、FWHM（cm⁻¹ または eV）、横軸の反転、ε と振動子強度の縦軸最大値、図の幅・高さ・フォントサイズを設定できます。ファイルを読み込むたびに範囲を自動調整します。
 - **遷移双極子モーメント**: 回転できる分子の 3D 表示に、選んだ状態の矢印を重ねます（縮退した状態は同時に表示）。成分と大きさ（a.u.、Debye）の表示と PNG 保存ができます。矢印の長さは |μ| に比例し、向き（符号）は任意です。座標系は Gaussian の Standard orientation（`NoSymm` では Input orientation）です。
+- **磁気遷移双極子モーメント**（オプション）: m を破線の矢印で表示し、なす角 θ(μ,m)、cgs 単位の |μ| と |m|、出力の旋光強度 R(length)、R(velocity) を示します。Gaussian の出力ベクトルを M とすると m = −M/2 (a.u.) で、R(length) = |μ||m|cosθ となります。電気と磁気の矢印は縮尺が別です。m と R(length) は原点の取り方に依存します。
 - **ダウンロード**: 遷移テーブル（CSV）、スペクトル図（PNG / SVG）、スペクトルの数値（CSV）。
 - **表示言語**: 日本語と英語。
 - 構造最適化など複数ステップのジョブでは、励起状態のブロックごとに検出して選択できます（初期表示は最後のブロック）。開殻（UKS）の出力にも対応しています。
