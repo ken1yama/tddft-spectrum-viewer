@@ -28,7 +28,7 @@ A browser-based tool that reads the TDDFT output (`.out` / `.log`) of Gaussian a
 - **Transition dipole moments** – a rotatable 3D molecular view with an arrow for the selected state (degenerate states together), components and magnitude in a.u. and Debye, and PNG export. The arrow length is proportional to |μ|; its sign is arbitrary. Coordinates are in the Gaussian standard orientation (input orientation with `NoSymm`).
 - **Magnetic transition dipole moments** (optional) – dashed arrows for m, with the angle θ(μ,m), |μ| and |m| in cgs units, and the rotatory strengths R(length) and R(velocity) from the output. With M the vector printed by Gaussian, m = −M/2 (a.u.), so that R(length) = |μ||m|cosθ. Electric and magnetic arrows have separate scales. m and R(length) depend on the choice of origin.
 - **CD spectrum and g values** (optional) – Δε from the rotatory strengths (velocity or length gauge), with the same band shape and FWHM as the UV-Vis spectrum (R = 22.97×10⁻⁴⁰ ∫Δε/ν dν); R and the dissymmetry factor g = 4R/(|μ|² + |m|²) in the transition table; CD figure (PNG / SVG) and data (CSV, including g = Δε/ε). Signs refer to the calculated enantiomer.
-- **Download** – transition table (CSV), spectrum figure (PNG / SVG), spectrum data (CSV).
+- **Download** – transition table (CSV, with selectable columns: basic data, R and g, transition-moment magnitudes, angle and components), spectrum figure (PNG / SVG), spectrum data (CSV).
 - **Languages** – Japanese and English.
 - Optimization or multi-step jobs: each block of excited states is detected and can be selected (the last block is shown by default). Open-shell (UKS) output is supported.
 
@@ -77,7 +77,7 @@ Gaussian の TDDFT 計算の出力ファイル（`.out` / `.log`）を読み込�
 - **遷移双極子モーメント**: 回転できる分子の 3D 表示に、選んだ状態の矢印を重ねます（縮退した状態は同時に表示）。成分と大きさ（a.u.、Debye）の表示と PNG 保存ができます。矢印の長さは |μ| に比例し、向き（符号）は任意です。座標系は Gaussian の Standard orientation（`NoSymm` では Input orientation）です。
 - **磁気遷移双極子モーメント**（オプション）: m を破線の矢印で表示し、なす角 θ(μ,m)、cgs 単位の |μ| と |m|、出力の旋光強度 R(length)、R(velocity) を示します。Gaussian の出力ベクトルを M とすると m = −M/2 (a.u.) で、R(length) = |μ||m|cosθ となります。電気と磁気の矢印は縮尺が別です。m と R(length) は原点の取り方に依存します。
 - **CD スペクトルと g 値**（オプション）: 旋光強度（velocity または length）から Δε を計算し、UV-Vis と同じピーク形状・FWHM で表示します（R = 22.97×10⁻⁴⁰ ∫Δε/ν dν）。遷移テーブルに R と異方性因子 g = 4R/(|μ|² + |m|²) を表示し、CD の図（PNG / SVG）と数値（CSV、g = Δε/ε を含む）を保存できます。符号は計算した構造（エナンチオマー）に対する値です。
-- **ダウンロード**: 遷移テーブル（CSV）、スペクトル図（PNG / SVG）、スペクトルの数値（CSV）。
+- **ダウンロード**: 遷移テーブル（CSV。基本の項目、R と g、遷移モーメントの大きさ・角度・成分から出力する列を選択）、スペクトル図（PNG / SVG）、スペクトルの数値（CSV）。
 - **表示言語**: 日本語と英語。
 - 構造最適化など複数ステップのジョブでは、励起状態のブロックごとに検出して選択できます（初期表示は最後のブロック）。開殻（UKS）の出力にも対応しています。
 

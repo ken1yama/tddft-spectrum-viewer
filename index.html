@@ -76,6 +76,13 @@ progress{width:100%;height:6px;margin-top:8px}
 .tdmtbl th:not(:first-child){text-align:right}
 .swatch{display:inline-block;width:14px;height:5px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .note{color:var(--muted);font-size:12px;margin:8px 0 0}
+.cols{margin:0 0 10px}
+.cols summary{cursor:pointer;color:var(--accent);font-size:13px}
+.colgroups{display:flex;flex-wrap:wrap;gap:12px 32px;margin:10px 0}
+.colgroups fieldset{border:0;margin:0;padding:0}
+.colgroups legend{padding:0;margin-bottom:4px;font-size:12px;color:var(--muted)}
+.colgroups label{display:flex;align-items:center;gap:6px;font-size:13px}
+.colgroups label:has(input:disabled){opacity:.45}
 table.pick tbody tr{cursor:pointer}
 tbody tr.sel td{background:var(--hover)}
 tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
@@ -234,6 +241,12 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
         <button id="dlCsv" disabled>CSV</button>
       </span>
     </h2>
+    <details class="cols">
+      <summary data-i18n="colTitle"></summary>
+      <div class="colgroups" id="colGroups"></div>
+      <div class="btns"><button type="button" data-preset="basic" data-i18n="colPresetBasic"></button><button type="button" data-preset="all" data-i18n="colPresetAll"></button></div>
+      <p class="note" data-i18n="colNote"></p>
+    </details>
     <div class="tablewrap"><table id="tbl"><thead><tr>
       <th>No.</th><th>Energy (cm⁻¹)</th><th>Energy (eV)</th><th>Wavelength (nm)</th><th>Osc. Strength</th><th id="thR" hidden></th><th id="thG" hidden></th><th>Symmetry</th><th>Major contribs</th><th>Minor contribs</th>
     </tr></thead><tbody></tbody></table></div>
@@ -656,6 +669,8 @@ const I18N = {
     tdmNoData: 'このファイルには分子の座標か遷移双極子モーメントがないため、表示できません。',
     tdmWeak: '{0} が非常に小さいため、その矢印は表示されません。',
     tdmElec: '電気 (μ)', tdmMag: '磁気 (m)',
+    colTitle: 'CSV に出力する列を選ぶ', colBasic: '基本', colCd: 'CD・g 値', colPresetBasic: '基本のみ', colPresetAll: 'すべて選択',
+    colNote: '番号（No.）は常に出力します。ここでの選択で画面の表は変わりません。灰色の項目は、読み込んだファイルにデータがありません。',
     cdOn: 'CD スペクトル・g 値を表示', cdGauge: '旋光強度 R', cdVel: '速度表示 (velocity)', cdLen: '長さ表示 (length)',
     cdYMax: 'Δε の最大値（±）', cdRMax: 'R の最大値（±）', cdTitle: 'CD スペクトル',
     cdZero: '旋光強度がすべてほぼ 0 のため、CD は現れません（アキラルな構造と考えられます）。',
@@ -705,6 +720,8 @@ const I18N = {
     tdmNoData: 'This file has no molecular coordinates or transition dipole moments, so nothing can be shown.',
     tdmWeak: '{0} is very small, so its arrow is not drawn.',
     tdmElec: 'Electric (μ)', tdmMag: 'Magnetic (m)',
+    colTitle: 'Choose columns for the CSV', colBasic: 'Basic', colCd: 'CD and g', colPresetBasic: 'Basic only', colPresetAll: 'Select all',
+    colNote: 'The state number (No.) is always included. This selection does not change the table on screen. Greyed items have no data in the loaded file.',
     cdOn: 'Show CD spectrum and g values', cdGauge: 'Rotatory strength R', cdVel: 'velocity gauge', cdLen: 'length gauge',
     cdYMax: 'Δε max (±)', cdRMax: 'R max (±)', cdTitle: 'CD spectrum',
     cdZero: 'All rotatory strengths are essentially zero, so there is no CD (the structure appears to be achiral).',
@@ -739,6 +756,7 @@ const emptyMsg = (key, warn) => `<div class="empty"${warn ? ' style="color:var(-
 function renderTable() {
   const body = $('tbl').tBodies[0];
   updateCdControls();
+  updateColAvail();
   const cd = cdActive(), key = $('cdGauge').value, tag = key === 'rvel' ? 'vel' : 'len';
   $('thR').hidden = $('thG').hidden = !cd;
   $('thR').textContent = `R ${tag} (10⁻⁴⁰ cgs)`; $('thG').textContent = `g (${tag})`;
@@ -1403,17 +1421,49 @@ function download(name, blob) {
 }
 const csvCell = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
 
+// 遷移テーブル CSV の列。has があるものは、データがない場合に選べない
+const fix4 = v => v == null ? '' : v.toFixed(4);
+const sci = v => v === null ? '' : v.toExponential(4);
+const vec = v => v ? v.map(x => x.toFixed(4)) : ['', '', ''];
+const norm = v => Math.hypot(...v);
+const hasMu = r => !!r.mu, hasMm = r => !!r.mm;
+const CSV_COLS = [
+  { id: 'cm', group: 'basic', label: 'Energy (cm⁻¹)', head: ['Energy (cm-1)'], val: r => [r.cm.toFixed(2)] },
+  { id: 'ev', group: 'basic', label: 'Energy (eV)', head: ['Energy (eV)'], val: r => [r.ev.toFixed(4)] },
+  { id: 'nm', group: 'basic', label: 'Wavelength (nm)', head: ['Wavelength (nm)'], val: r => [isFinite(r.nm) ? r.nm.toFixed(2) : ''] },
+  { id: 'f', group: 'basic', label: 'Osc. Strength', head: ['Osc. Strength'], val: r => [r.f.toFixed(4)] },
+  { id: 'rlen', group: 'cd', label: 'R (length)', head: ['R length (10^-40 cgs)'], val: r => [fix4(r.rlen)], has: r => r.rlen != null },
+  { id: 'rvel', group: 'cd', label: 'R (velocity)', head: ['R velocity (10^-40 cgs)'], val: r => [fix4(r.rvel)], has: r => r.rvel != null },
+  { id: 'glen', group: 'cd', label: 'g (length)', head: ['g (length)'], val: r => [sci(gFactor(r, 'rlen'))], has: r => r.rlen != null && !!r.mu && !!r.mm },
+  { id: 'gvel', group: 'cd', label: 'g (velocity)', head: ['g (velocity)'], val: r => [sci(gFactor(r, 'rvel'))], has: r => r.rvel != null && !!r.mu && !!r.mm },
+  { id: 'muD', group: 'tdm', label: '|μ| (D)', head: ['|mu| (D)'], val: r => [r.mu ? (norm(r.mu) * AU_TO_DEBYE).toFixed(3) : ''], has: hasMu },
+  { id: 'muCgs', group: 'tdm', label: '|μ| (10⁻²⁰ esu·cm)', head: ['|mu| (10^-20 esu cm)'], val: r => [r.mu ? (norm(r.mu) * MU_E20).toFixed(2) : ''], has: hasMu },
+  { id: 'mmCgs', group: 'tdm', label: '|m| (10⁻²⁰ erg/G)', head: ['|m| (10^-20 erg/G)'], val: r => [r.mm ? (norm(r.mm) * MM_E20).toFixed(4) : ''], has: hasMm },
+  { id: 'theta', group: 'tdm', label: 'θ(μ,m) (°)', head: ['theta(mu,m) (deg)'], val: r => { const a = emAngle(r); return [a === null ? '' : a.toFixed(1)]; }, has: r => !!r.mu && !!r.mm },
+  { id: 'muXYZ', group: 'tdm', label: 'μx, μy, μz (a.u.)', head: ['mu x (a.u.)', 'mu y (a.u.)', 'mu z (a.u.)'], val: r => vec(r.mu), has: hasMu },
+  { id: 'mmXYZ', group: 'tdm', label: 'Mx, My, Mz (a.u.)', head: ['Mx (a.u.; m = -M/2)', 'My (a.u.; m = -M/2)', 'Mz (a.u.; m = -M/2)'], val: r => vec(r.mm), has: hasMm },
+  { id: 'sym', group: 'basic', label: 'Symmetry', head: ['Symmetry'], val: r => [r.sym] },
+  { id: 'major', group: 'basic', label: 'Major contribs', head: ['Major contribs'], val: r => [r.major] },
+  { id: 'minor', group: 'basic', label: 'Minor contribs', head: ['Minor contribs'], val: r => [r.minor] },
+];
+const colBox = id => $('col_' + id);
+function buildColPicker() {
+  $('colGroups').innerHTML = [['basic', 'colBasic'], ['cd', 'colCd'], ['tdm', 'tdmTitle']].map(([group, key]) =>
+    `<fieldset><legend data-i18n="${key}"></legend>` +
+    CSV_COLS.filter(c => c.group === group).map(c =>
+      `<label><input type="checkbox" id="col_${c.id}"${group === 'basic' ? ' checked' : ''}>${esc(c.label)}</label>`).join('') +
+    '</fieldset>').join('');
+  document.querySelectorAll('[data-preset]').forEach(b => {
+    b.onclick = () => { for (const c of CSV_COLS) colBox(c.id).checked = b.dataset.preset === 'all' || c.group === 'basic'; };
+  });
+}
+function updateColAvail() {
+  for (const c of CSV_COLS) colBox(c.id).disabled = !!c.has && S.rows.length > 0 && !S.rows.some(c.has);
+}
 function tableCSV() {
-  const cd = cdActive();
-  const lines = [['No.', 'Energy (cm-1)', 'Energy (eV)', 'Wavelength (nm)', 'Osc. Strength',
-    ...(cd ? ['R length (10^-40 cgs)', 'R velocity (10^-40 cgs)', 'g (length)', 'g (velocity)'] : []),
-    'Symmetry', 'Major contribs', 'Minor contribs'].join(',')];
-  const rv = v => v == null ? '' : v.toFixed(4);
-  const gv = v => v === null ? '' : v.toExponential(4);
-  for (const r of S.rows)
-    lines.push([r.n, r.cm.toFixed(2), r.ev.toFixed(4), isFinite(r.nm) ? r.nm.toFixed(2) : '', r.f.toFixed(4),
-      ...(cd ? [rv(r.rlen), rv(r.rvel), gv(gFactor(r, 'rlen')), gv(gFactor(r, 'rvel'))] : []),
-      r.sym, r.major, r.minor].map(csvCell).join(','));
+  const cols = CSV_COLS.filter(c => colBox(c.id).checked && !colBox(c.id).disabled);
+  const lines = [['No.', ...cols.flatMap(c => c.head)].map(csvCell).join(',')];
+  for (const r of S.rows) lines.push([r.n, ...cols.flatMap(c => c.val(r))].map(csvCell).join(','));
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
 const csvUnit = () => ({ nm: 'Wavelength (nm)', ev: 'Energy (eV)', cm: 'Wavenumber (10^3 cm-1)' }[S.spec.unit]);
@@ -1469,6 +1519,8 @@ $('dlSpec').onclick = () => download(baseName() + '_spectrum.csv', new Blob([spe
 $('dlSvg').onclick = () => download(baseName() + '_spectrum.svg', new Blob([exportSVG()], { type: 'image/svg+xml' }));
 $('dlPng').onclick = () => exportPNG(S.spec, '_spectrum');
 ['cdOn', 'cdGauge'].forEach(id => $(id).addEventListener('change', () => { renderTable(); renderChart(); }));
+// CD の表示を切り替えたら、CSV の R・g の選択も合わせる（あとから個別に変えられる）
+$('cdOn').addEventListener('change', () => { for (const id of ['rlen', 'rvel', 'glen', 'gvel']) colBox(id).checked = $('cdOn').checked; });
 $('dlCdSpec').onclick = () => download(baseName() + '_CD_spectrum.csv', new Blob([cdCSV()], { type: 'text/csv;charset=utf-8' }));
 $('dlCdSvg').onclick = () => download(baseName() + '_CD_spectrum.svg', new Blob([exportSVG(S.cd)], { type: 'image/svg+xml' }));
 $('dlCdPng').onclick = () => exportPNG(S.cd, '_CD_spectrum');
@@ -1476,6 +1528,7 @@ document.querySelectorAll('.lang button').forEach(b => { b.onclick = () => apply
 if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderChart(); renderTdmCanvas(); });
 initTdmEvents();
 $('ver').textContent = 'TDDFT Spectrum Viewer v' + APP_VERSION;
+buildColPicker();
 applyLang(initialLang());
 </script>
 </body>

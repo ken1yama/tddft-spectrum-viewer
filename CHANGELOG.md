@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A state can also be selected by clicking a row of the transition table.
 - Optional CD spectrum (velocity or length gauge) with PNG / SVG / CSV export.
 - Dissymmetry factor g of each transition, shown with the rotatory strength in the transition table and its CSV.
+- Selectable columns for the transition-table CSV, including R, g and transition-moment data.
 
 ### Fixed
 - The calculation-block selector was visible even when the file had only one block.
