@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- Adjustable arrow colours, lengths (μ and m separately) and width in the transition dipole view, with a reset button. The settings are also used for PNG export.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

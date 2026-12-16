@@ -74,6 +74,7 @@ progress{width:100%;height:6px;margin-top:8px}
 #tdmCanvas:active{cursor:grabbing}
 .tdmtbl{overflow:auto;margin-top:10px}
 .tdmtbl th:not(:first-child){text-align:right}
+.field input[type=color]{width:56px;height:32px;padding:2px;cursor:pointer}
 .swatch{display:inline-block;width:14px;height:5px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .note{color:var(--muted);font-size:12px;margin:8px 0 0}
 .cols{margin:0 0 10px}
@@ -208,7 +209,6 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
     <div id="tdmBody">
       <div class="row">
         <label class="field"><span data-i18n="tdmState"></span><select id="tdmSel"></select></label>
-        <label class="field"><span data-i18n="tdmScale"></span><input type="number" id="tdmScale" step="0.1" min="0.1" max="10" value="1"></label>
         <label class="field check"><input type="checkbox" id="tdmElec" checked><span data-i18n="tdmElec"></span></label>
         <label class="field check"><input type="checkbox" id="tdmMag"><span data-i18n="tdmMag"></span></label>
         <label class="field check"><input type="checkbox" id="tdmDeg" checked><span data-i18n="tdmDeg"></span></label>
@@ -216,6 +216,21 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
         <label class="field check"><input type="checkbox" id="tdmH" checked><span data-i18n="tdmShowH"></span></label>
         <label class="field check"><input type="checkbox" id="tdmLabels" checked><span data-i18n="tdmLabels"></span></label>
       </div>
+      <details class="cols" style="margin:10px 0 0">
+        <summary data-i18n="arwTitle"></summary>
+        <div class="row" style="margin-top:8px">
+          <label class="field"><span data-i18n="arwCol"></span><input type="color" id="tdmC0" value="#f06a00"></label>
+          <label class="field"><span data-i18n="arwColM"></span><input type="color" id="tdmCm0" value="#0f9158"></label>
+          <label class="field"><span data-i18n="arwCol2"></span><input type="color" id="tdmC1" value="#d3125a"></label>
+          <label class="field"><span data-i18n="arwColM2"></span><input type="color" id="tdmCm1" value="#7b2fbf"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="field"><span data-i18n="arwLen"></span><input type="number" id="tdmScale" step="0.1" min="0.1" max="10" value="1"></label>
+          <label class="field"><span data-i18n="arwLenM"></span><input type="number" id="tdmScaleM" step="0.1" min="0.1" max="10" value="1"></label>
+          <label class="field"><span data-i18n="arwWidth"></span><input type="number" id="tdmWidth" step="0.1" min="0.3" max="4" value="1"></label>
+          <button type="button" id="arwReset" data-i18n="figReset"></button>
+        </div>
+      </details>
       <div class="btns" style="margin:10px 0 8px">
         <button type="button" data-view="xy">XY</button><button type="button" data-view="xz">XZ</button><button type="button" data-view="yz">YZ</button>
         <button type="button" data-view="reset" data-i18n="tdmReset"></button>
@@ -259,7 +274,7 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 <script>
 'use strict';
 /* アプリのバージョン（セマンティック バージョニング）。変更時は CHANGELOG.md と git タグも更新する。 */
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 /* ================= 定数・単位 ================= */
 const EV_TO_CM = 8065.543937;            // 1 eV = 8065.54 cm^-1
 const toCm   = { nm: x => 1e7 / x, ev: x => x * EV_TO_CM, cm: x => x * 1000 };
@@ -662,7 +677,7 @@ const I18N = {
     i_term: '終了状態', tOk: '正常終了', tErr: '異常終了', tNone: '終了記録なし（途中までのログ）',
     i_elapsed: '経過時間', elapsed: '{0}{1}時間 {2}分', days: '{0}日 ',
     i_note: '備考', noteUV: 'GaussSum 形式のテーブルのため、計算条件の情報はありません',
-    tdmTitle: '遷移双極子モーメント', tdmState: '表示する状態', tdmScale: '矢印の倍率', tdmDeg: '縮退した状態も表示',
+    tdmTitle: '遷移双極子モーメント', tdmState: '表示する状態', arwTitle: '矢印の色・長さ・太さ', arwCol: 'μ の色', arwColM: 'm の色', arwCol2: 'μ の色（縮退 2 本目）', arwColM2: 'm の色（縮退 2 本目）', arwLen: 'μ の長さ（倍率）', arwLenM: 'm の長さ（倍率）', arwWidth: '太さ（倍率）', tdmDeg: '縮退した状態も表示',
     tdmBoth: '両矢印', tdmShowH: '水素原子', tdmLabels: 'ラベルと座標軸', tdmReset: 'リセット',
     tdmHint: 'ドラッグで回転、ホイールで拡大・縮小します。遷移テーブルの行をクリックしても状態を選べます。',
     tdmNote: '座標系は Gaussian の Standard orientation（NoSymm では Input orientation）です。矢印の長さは |μ| に比例し、矢印は分子の中心に置いています。向き（符号）は任意です。視線方向を向く矢印は ⊙（手前向き）、⊗（奥向き）で表します。',
@@ -713,7 +728,7 @@ const I18N = {
     i_term: 'Termination', tOk: 'Normal', tErr: 'Error', tNone: 'No termination record (incomplete log)',
     i_elapsed: 'Elapsed time', elapsed: '{0}{1} h {2} min', days: '{0} d ',
     i_note: 'Note', noteUV: 'This is a GaussSum-format table, so no calculation details are available',
-    tdmTitle: 'Transition dipole moment', tdmState: 'State', tdmScale: 'Arrow scale', tdmDeg: 'Include degenerate states',
+    tdmTitle: 'Transition dipole moment', tdmState: 'State', arwTitle: 'Arrow colour, length and width', arwCol: 'μ colour', arwColM: 'm colour', arwCol2: 'μ colour (2nd degenerate)', arwColM2: 'm colour (2nd degenerate)', arwLen: 'μ length (×)', arwLenM: 'm length (×)', arwWidth: 'Width (×)', tdmDeg: 'Include degenerate states',
     tdmBoth: 'Double-headed', tdmShowH: 'Hydrogens', tdmLabels: 'Labels and axes', tdmReset: 'Reset',
     tdmHint: 'Drag to rotate, use the wheel to zoom. You can also pick a state by clicking a row of the transition table.',
     tdmNote: 'Coordinates are in the Gaussian standard orientation (input orientation with NoSymm). The arrow length is proportional to |μ| and the arrow is centred on the molecule. Its direction (sign) is arbitrary. An arrow along the line of sight is drawn as ⊙ (towards you) or ⊗ (away).',
@@ -1129,7 +1144,11 @@ function tdmShownRows() {
 
 const elecOn = () => $('tdmElec').checked;
 const magOn = () => $('tdmMag').checked && !$('tdmMag').disabled;
-const arrowWidth = scale => Math.min(7, Math.max(3, 0.18 * scale));
+const arrowWidth = scale => Math.min(7, Math.max(3, 0.18 * scale)) * clamp($('tdmWidth').value, 0.3, 4, 1);
+// 1・2 本目（縮退した状態）の色は画面で指定できる。3 本目以降は固定の色
+const elecColor = k => k % 4 < 2 ? $('tdmC' + k % 4).value : ARROW_COLORS[k % 4];
+const magColor = k => k % 4 < 2 ? $('tdmCm' + k % 4).value : MAG_COLORS[k % 4];
+const ARROW_DEFAULT = { tdmC0: ARROW_COLORS[0], tdmC1: ARROW_COLORS[1], tdmCm0: MAG_COLORS[0], tdmCm1: MAG_COLORS[1], tdmScale: 1, tdmScaleM: 1, tdmWidth: 1 };
 
 // 電気・磁気遷移双極子のなす角（度）。Gaussian の出力値 M に対して m = -M/2 なので、
 // この角度で R(length) = |μ||m|cosθ が成り立つ。
@@ -1215,7 +1234,7 @@ function drawTdm(ctx, W, H, fg, bg) {
   // 長さは |μ|, |m| に比例。電気と磁気はそれぞれ全状態の最大値が分子の大きさの約 6 割になる別々の縮尺
   const maxOf = key => Math.max(...S.rows.filter(r => r[key]).map(r => Math.hypot(...r[key])), MU_MIN);
   const muMax = maxOf('mu'), mmMax = maxOf('mm');
-  const mul = clamp($('tdmScale').value, 0.1, 10, 1);
+  const mul = clamp($('tdmScale').value, 0.1, 10, 1), mulM = clamp($('tdmScaleM').value, 0.1, 10, 1);
   const both = $('tdmBoth').checked && !magOn();            // 磁気も出すときは向きの関係が意味をもつので片矢印
   const w = arrowWidth(s);
   shown.forEach((r, k) => {
@@ -1225,12 +1244,12 @@ function drawTdm(ctx, W, H, fg, bg) {
       const half = len / muMax * 0.6 * mol.radius * mul;
       const v = r.mu.map(x => x / len * half);
       elec = [proj(v.map(x => -x)), proj(v)];
-      drawArrow(ctx, elec[0], elec[1], ARROW_COLORS[k % 4], s, both, false, 2 * half * s);
+      drawArrow(ctx, elec[0], elec[1], elecColor(k), s, both, false, 2 * half * s);
     }
     if (!magOn() || !r.mm) return;
     const mlen = Math.hypot(...r.mm);
     if (mlen < MM_MIN) return;
-    const half = mlen / mmMax * 0.6 * mol.radius * mul;
+    const half = mlen / mmMax * 0.6 * mol.radius * mulM;
     const v = r.mm.map(x => -x / mlen * half);               // m = -M/2 の向き
     let a = proj(v.map(x => -x)), b = proj(v);
     if (elec) {                                              // 電気の矢印と重なるときは横にずらす
@@ -1243,7 +1262,7 @@ function drawTdm(ctx, W, H, fg, bg) {
       }
       a = [a[0] + ox, a[1] + oy, a[2]]; b = [b[0] + ox, b[1] + oy, b[2]];
     }
-    drawArrow(ctx, a, b, MAG_COLORS[k % 4], s, false, true, 2 * half * s);
+    drawArrow(ctx, a, b, magColor(k), s, false, true, 2 * half * s);
   });
 
   if (!$('tdmLabels').checked) return;
@@ -1257,8 +1276,8 @@ function drawTdm(ctx, W, H, fg, bg) {
       ctx.fillStyle = fg; ctx.fillText(text, x + 23, y);
       x += 23 + ctx.measureText(text).width + 10;
     };
-    if (elecOn()) key(ARROW_COLORS[k % 4], [], 'μ');
-    if (magOn()) key(MAG_COLORS[k % 4], [7, 4], 'm');
+    if (elecOn()) key(elecColor(k), [], 'μ');
+    if (magOn()) key(magColor(k), [7, 4], 'm');
     const ang = magOn() ? emAngle(r) : null;
     ctx.fillStyle = fg;
     ctx.fillText(`State ${r.n}   ${r.nm.toFixed(1)} nm   f = ${r.f.toFixed(4)}` +
@@ -1316,13 +1335,13 @@ function renderTdm() {
   $('tdmMagTbl').hidden = $('tdmMagNote').hidden = !magOn();
   $('tdmVals').innerHTML = shown.map((r, k) => {
     const len = Math.hypot(...r.mu);
-    return `<tr><td><span class="swatch" style="background:${ARROW_COLORS[k % 4]}"></span>${r.n}</td>` +
+    return `<tr><td><span class="swatch" style="background:${elecColor(k)}"></span>${r.n}</td>` +
       r.mu.map(v => `<td class="num">${v.toFixed(4)}</td>`).join('') +
       `<td class="num">${len.toFixed(4)}</td><td class="num">${(len * AU_TO_DEBYE).toFixed(3)}</td><td class="num">${r.f.toFixed(4)}</td></tr>`;
   }).join('');
   const num = (v, d) => `<td class="num">${v === null ? '–' : v.toFixed(d)}</td>`;
   $('tdmMagVals').innerHTML = !magOn() ? '' : shown.filter(r => r.mm).map((r, k) =>
-    `<tr><td><span class="swatch" style="background:repeating-linear-gradient(90deg,${MAG_COLORS[k % 4]} 0 5px,transparent 5px 7px)"></span>${r.n}</td>` +
+    `<tr><td><span class="swatch" style="background:repeating-linear-gradient(90deg,${magColor(k)} 0 5px,transparent 5px 7px)"></span>${r.n}</td>` +
     r.mm.map(v => num(v, 4)).join('') +
     num(Math.hypot(...r.mu) * MU_E20, 2) + num(Math.hypot(...r.mm) * MM_E20, 4) +
     num(emAngle(r), 1) + num(r.rlen, 4) + num(r.rvel, 4) +
@@ -1389,7 +1408,9 @@ function initTdmEvents() {
   });
   $('tdmSel').onchange = e => selectState(+e.target.value);
   ['tdmElec', 'tdmMag', 'tdmDeg', 'tdmBoth', 'tdmH', 'tdmLabels'].forEach(id => $(id).addEventListener('change', renderTdm));
-  $('tdmScale').addEventListener('input', renderTdmCanvas);
+  ['tdmScale', 'tdmScaleM', 'tdmWidth'].forEach(id => $(id).addEventListener('input', renderTdmCanvas));
+  ['tdmC0', 'tdmC1', 'tdmCm0', 'tdmCm1'].forEach(id => $(id).addEventListener('input', renderTdm));
+  $('arwReset').onclick = () => { for (const id in ARROW_DEFAULT) $(id).value = ARROW_DEFAULT[id]; renderTdm(); };
   $('tbl').tBodies[0].addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) selectState(+tr.dataset.n); });
   $('dlTdm').onclick = exportTdmPNG;
   window.addEventListener('resize', scheduleTdm);
