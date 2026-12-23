@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-23
+
+### Added
+- Check of the excited-state symmetry labels printed by Gaussian, which can be wrong for excitations between degenerate orbitals. Labels are re-derived from the log alone (Cnv, Dn, Dnh, Dnd with n = 3–6) and shown next to the printed ones, with the basis of the assignment. States that cannot be settled are listed with their candidates.
+- CSV columns for the checked label and its basis.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

@@ -78,6 +78,9 @@ progress{width:100%;height:6px;margin-top:8px}
 .swatch{display:inline-block;width:14px;height:5px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .note{color:var(--muted);font-size:12px;margin:8px 0 0}
 .cols{margin:0 0 10px}
+.symfix{color:var(--accent);font-weight:600;white-space:nowrap}
+.symfix.open,#symSum{color:var(--warn) !important}
+.tdmtbl .symtbl th{text-align:left}
 .cols summary{cursor:pointer;color:var(--accent);font-size:13px}
 .colgroups{display:flex;flex-wrap:wrap;gap:12px 32px;margin:10px 0}
 .colgroups fieldset{border:0;margin:0;padding:0}
@@ -256,6 +259,11 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
         <button id="dlCsv" disabled>CSV</button>
       </span>
     </h2>
+    <details class="cols" id="symPanel" hidden>
+      <summary id="symSum"></summary>
+      <div class="tdmtbl"><table class="symtbl"><thead><tr><th>No.</th><th data-i18n="symH1"></th><th data-i18n="symH2"></th><th data-i18n="symH3"></th><th data-i18n="symH4"></th></tr></thead><tbody id="symList"></tbody></table></div>
+      <p class="note" data-i18n="symNote"></p>
+    </details>
     <details class="cols">
       <summary data-i18n="colTitle"></summary>
       <div class="colgroups" id="colGroups"></div>
@@ -274,7 +282,7 @@ tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 <script>
 'use strict';
 /* アプリのバージョン（セマンティック バージョニング）。変更時は CHANGELOG.md と git タグも更新する。 */
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 /* ================= 定数・単位 ================= */
 const EV_TO_CM = 8065.543937;            // 1 eV = 8065.54 cm^-1
 const toCm   = { nm: x => 1e7 / x, ev: x => x * EV_TO_CM, cm: x => x * 1000 };
@@ -306,11 +314,12 @@ class Parser {
     this.groups = []; this.group = null; this.cur = null; this.lastN = Infinity;
     this.job = {}; this.ver = null; this.rs = 0; this.routeBuf = [];
     this.gm = 0; this.gmKind = ''; this.atoms = [];        // 座標の表の読み取り状態
+    this.os = ''; this.eigKey = '';                        // 軌道の記号・軌道エネルギーの読み取り状態
     this.tm = ''; this.tmHead = false; this.mom = null;    // 遷移モーメント・旋光強度の表の読み取り状態
   }
   newGroup(pre) {
     this.group = { states: [], nalpha: this.nalpha, nbeta: this.nbeta, pre: !!pre,
-                   info: { ...this.job, ver: this.ver }, job: this.job,
+                   info: { ...this.job, ver: this.ver }, job: this.job, orb: this.job.orb || null,
                    geom: pre ? null : (this.job.geomStd || this.job.geomInp || null),
                    mom: pre ? null : this.mom };
     this.mom = null;
@@ -353,6 +362,17 @@ class Parser {
       const m = /^\s*(Input|Z-Matrix|Standard) orientation:\s*$/.exec(s);
       if (m) { this.gm = 1; this.gmKind = m[1]; this.atoms = []; }
     }
+    else if (s.startsWith(' Orbital symmetries:')) { j.orb = { A: [], B: [] }; this.os = 'A'; }
+    else if (s.includes(' eigenvalues -- ')) {
+      const m = /^\s*(Alpha|Beta)\s+(occ|virt)\. eigenvalues --(.*)/.exec(s);
+      if (m) {
+        const sp = m[1][0], key = sp + m[2];
+        j.eig = j.eig || { A: [], B: [] };
+        if (m[2] === 'occ' && this.eigKey !== key) j.eig[sp] = [];      // 新しい表の始まり
+        this.eigKey = key;
+        for (const v of m[3].match(/-?\d+\.\d{5}/g) || []) j.eig[sp].push(+v);
+      }
+    }
     else if (s.includes('transition electric dipole moments')) { this.mom = {}; this.startMom('mu', true); }
     else if (s.includes('transition magnetic dipole moments')) this.startMom('mm', true);
     else if (s.includes('R(velocity)') && s.includes('state')) this.startMom('rvel', false);
@@ -370,6 +390,14 @@ class Parser {
       const p = s.trim().split(/\s+/).map(Number);
       if (p.length >= 5 && p[1] > 0) this.atoms.push([p[1], ...p.slice(-3)]);   // [原子番号, x, y, z]
     } else if (this.gm === 1) this.gm = 0;
+  }
+  // 「Orbital symmetries:」の表。(A1) (E) … が軌道の番号順に並ぶ
+  readOrbSym(s) {
+    if (/^\s*(Alpha|Beta)\s+Orbitals:/.test(s)) { this.os = s.includes('Beta') ? 'B' : 'A'; return true; }
+    const m = /^\s+(?:(?:Occupied|Virtual)\s+)?\(/.test(s) ? s.match(/\([^\s()]+\)/g) : null;
+    if (!m) { this.os = ''; return false; }
+    for (const v of m) this.job.orb[this.os].push(v.slice(1, -1));
+    return true;
   }
   startMom(key, expectHeader) {
     this.mom = this.mom || {};
@@ -390,6 +418,7 @@ class Parser {
   line(s) {
     if (this.gm) { this.readGeom(s); return; }
     if (this.tm && this.readMom(s)) return;
+    if (this.os && this.readOrbSym(s)) return;
     // ルート行: ダッシュ線の直後の '#' で始まる行（複数行に続くことがある）
     if (this.rs === 2) {
       if (s.startsWith(' ---')) { this.rs = 0; this.job.route = joinRoute(this.routeBuf); }
@@ -477,8 +506,30 @@ function moLabel(idx, homo, spin) {
   return s + (spin ? (spin === 'A' ? '(α)' : '(β)') : '');
 }
 
+// 対称性記号の確認。結果は計算ブロックごとに 1 回だけ求める
+function groupSymmetry(group) {
+  if (group.symc) return group.symc;
+  const same = S.groups.filter(g => g.job === group.job);
+  // 軌道エネルギーは最後の構造のものなので、途中のブロックには使わない
+  const eig = group.job && same[same.length - 1] === group ? group.job.eig : null;
+  const list = group.states.map(s => ({ n: s.n, ev: s.ev, f: s.f, tr: s.tr || [], label: s.sym.replace(/^.*?-/, ''),
+    mu: group.mom?.mu?.[s.n], mm: group.mom?.mm?.[s.n] }));
+  try { return group.symc = checkSymmetry(list, group.info.pg, group.orb, eig); }
+  catch (e) { return group.symc = {}; }
+}
+const symPre = r => { const k = r.sym.indexOf('-'); return k < 0 ? '' : r.sym.slice(0, k + 1); };
+// 確認後の記号。候補が残るときは「A1/B1?」、決まらないときは「?」
+function symText(r) {
+  const c = r.symc;
+  if (!c || c.status === 'ok') return r.sym;
+  return symPre(r) + (c.cands.length === 1 ? c.cands[0] : c.cands.length && c.cands.length <= 4 ? c.cands.join('/') + '?' : '?');
+}
+const symBad = r => !!r.symc && r.symc.status !== 'ok';
+const symWhy = r => r.symc ? r.symc.why.map(k => t('symW_' + k)).join(LANG === 'ja' ? '、' : ', ') : '';
+
 function buildRows(group, thr) {
-  if (group.pre) return group.states.map(s => ({ ...s }));
+  const symc = groupSymmetry(group);
+  if (group.pre) return group.states.map(s => ({ ...s, symc: symc[s.n] }));
   const open = group.states.some(s => s.tr.some(t => t.sp));
   return group.states.map(s => {
     const cm = s.ev * EV_TO_CM;
@@ -490,11 +541,224 @@ function buildRows(group, thr) {
       const lab = moLabel(t.from, homo, sp) + '->' + moLabel(t.to, homo, sp);
       (pct >= thr ? major : minor).push(`${lab} (${pct}%)`);
     }
-    return { n: s.n, cm, ev: s.ev, nm: cm > 0 ? 1e7 / cm : Infinity, f: s.f, sym: s.sym,
+    return { n: s.n, cm, ev: s.ev, nm: cm > 0 ? 1e7 / cm : Infinity, f: s.f, sym: s.sym, symc: symc[s.n],
              major: major.join(', '), minor: minor.join(', '),
              mu: group.mom?.mu?.[s.n] || null, mm: group.mom?.mm?.[s.n] || null,
              rlen: group.mom?.rlen?.[s.n] ?? null, rvel: group.mom?.rvel?.[s.n] ?? null };
   });
+}
+
+/* ================= 励起状態の対称性記号の確認 =================
+   Gaussian は、縮重した軌道どうしの励起から生じる状態などに誤った記号を印字することがある。
+   ログにある軌道の記号・軌道エネルギー・配置の係数・遷移モーメントから、記号を判定し直す。
+   対象: Cnv, Dn, Dnh, Dnd (n = 3–6)。それ以外の点群では縮重度の食い違いだけを調べる。 */
+const SYM_E_TOL = 2.5e-5;                  // 軌道の縮重とみなすエネルギー差 (Eh)
+const SYM_MU_MIN = 0.05, SYM_MM_MIN = 0.3; // これより小さい遷移モーメントは、選択則の根拠にしない
+
+// 点群の全要素と指標。要素は r^k t^s（必要なら × i または σh）
+function symGroup(pg) {
+  const m = /^(C([3-6])V|D([3-6])([HD]?))$/.exec((pg || '').toUpperCase());
+  if (!m) return null;
+  const cnv = !!m[2], n = +(m[2] || m[3]), type = m[4] || '';
+  const s2n = type === 'D' && n % 2 === 0;               // D2d 型: S2n が生成元
+  const N = s2n ? 2 * n : n;
+  const extra = (type === 'H' || type === 'D') && !s2n ? (n % 2 === 0 || type === 'D' ? 'i' : 'h') : '';
+  const base = [{ name: 'A1', dim: 1, r: 1, t: 1 }, { name: 'A2', dim: 1, r: 1, t: -1 }];
+  if (N % 2 === 0) base.push({ name: 'B1', dim: 1, r: -1, t: 1 }, { name: 'B2', dim: 1, r: -1, t: -1 });
+  const nE = Math.ceil(N / 2) - 1;
+  for (let q = 1; q <= nE; q++) base.push({ name: nE === 1 ? 'E' : 'E' + q, dim: 2, q });
+  const chi = (b, k, s) => b.dim === 2 ? (s ? 0 : 2 * Math.cos(2 * Math.PI * b.q * k / N)) : Math.pow(b.r, k) * (s ? b.t : 1);
+  const els = [];
+  for (let x = 0; x < (extra ? 2 : 1); x++) for (let s = 0; s < 2; s++) for (let k = 0; k < N; k++) els.push({ k, s, x });
+  const irreps = {};
+  for (const b of base) for (const p of extra ? [1, -1] : [1]) {
+    const name = b.name + (extra === 'i' ? (p > 0 ? 'G' : 'U') : extra === 'h' ? (p > 0 ? "'" : '"') : '');
+    irreps[name] = { dim: b.dim, chi: els.map(e => chi(b, e.k, e.s) * (e.x ? p : 1)) };
+  }
+  // 要素の 3×3 行列。phi: C2'（または σv）の軸と x 軸の角度
+  const mats = phi => els.map(e => {
+    const a = 2 * Math.PI * e.k / N, c = Math.cos(a), sn = Math.sin(a), c2 = Math.cos(2 * phi), s2 = Math.sin(2 * phi);
+    let M = [[c, -sn, 0], [sn, c, 0], [0, 0, s2n && e.k % 2 ? -1 : 1]];
+    if (e.s) M = matMul(M, [[c2, s2, 0], [s2, -c2, 0], [0, 0, cnv ? 1 : -1]]);
+    if (e.x) M = M.map((row, i) => row.map(v => extra === 'i' ? -v : i === 2 ? -v : v));
+    return M;
+  });
+  return { irreps, els, mats, phis: [0, N % 2 ? Math.PI / (2 * N) : Math.PI / N] };
+}
+const matMul = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+const inv2 = M => { const d = M[0][0] * M[1][1] - M[0][1] * M[1][0]; return [[M[1][1] / d, -M[0][1] / d], [-M[1][0] / d, M[0][0] / d]]; };
+const det3 = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+const symCount = (G, name, chi) => G.irreps[name].chi.reduce((s, v, i) => s + v * chi[i], 0) / G.els.length;
+
+const symDim = lab => /^\?/.test(lab) ? null : /^(PI|DLT|PHI|E)/i.test(lab) ? 2 : /^T/i.test(lab) ? 3 : 1;
+
+// エネルギーと f が等しい隣り合う状態を 1 組にする
+function symSets(states) {
+  const sets = [];
+  for (const s of states) {
+    const a = sets.length && sets[sets.length - 1][0];
+    if (a && Math.abs(a.ev - s.ev) < 5e-4 && Math.abs(a.f - s.f) < 5e-4) sets[sets.length - 1].push(s);
+    else sets.push([s]);
+  }
+  return sets;
+}
+
+/* states: [{n, ev, f, label, tr:[{from,to,sp,c}], mu, mm}], orb: {A:[記号], B:[記号]}, eig: {A:[Eh], B:[Eh]}
+   戻り値: {状態番号: {status, cands, why}}。status: ok / fixed / cand / flag / unsure */
+function checkSymmetry(states, pg, orb, eig) {
+  const out = {}, sets = symSets(states), G = symGroup(pg);
+  const usable = G && orb && orb.A && orb.A.length;
+  if (!usable) {                                        // 縮重度の食い違いだけを調べる
+    sets.forEach((set, k) => set.forEach(s => {
+      const d = symDim(s.label);
+      const last = k === sets.length - 1 && d > set.length;       // 縮重した相手が計算した状態数の外にある可能性
+      const bad = d === null || last || (d > 1 && d !== set.length);
+      out[s.n] = { status: last ? 'last' : bad ? 'flag' : 'ok', cands: [], why: bad ? ['deg'] : [] };
+    }));
+    return out;
+  }
+  const names = Object.keys(G.irreps);
+  /* --- 軌道の記号を、エネルギーの縮重と照合する --- */
+  const sp = t => t.sp === 'B' && orb.B && orb.B.length ? 'B' : 'A';
+  const O = { A: {}, B: {} }, badLabels = new Set();
+  const orbInfo = (s, i) => {
+    if (O[s][i]) return O[s][i];
+    const lab = (orb[s][i - 1] || '?').toUpperCase(), ir = G.irreps[lab], e = eig && eig[s] && eig[s].length === orb[s].length ? eig[s] : null;
+    const o = { key: s + i, lab, ir, mate: null, ok: !!ir };
+    if (ir && ir.dim === 2) {
+      // 相手: 同じ記号でエネルギーの等しい隣の軌道
+      const near = [i - 1, i + 1].filter(j => (orb[s][j - 1] || '').toUpperCase() === lab && (!e || Math.abs(e[j - 1] - e[i - 1]) <= SYM_E_TOL));
+      if (near.length === 1) o.mate = near[0]; else o.ok = false;
+      if (!near.length) badLabels.add(lab);
+    }
+    if (!ir) badLabels.add('?');
+    return O[s][i] = o;
+  };
+  for (const s of states) for (const t of s.tr) { orbInfo(sp(t), t.from); orbInfo(sp(t), t.to); }
+  // 縮重度の合わない記号があれば、その記号の付いた軌道はすべて信用しない
+  for (const s of ['A', 'B']) for (const i in O[s]) if (badLabels.has(O[s][i].lab)) O[s][i].ok = false;
+  const distrust = badLabels.size > 0;
+
+  /* --- 根拠 1: 配置の直積 --- */
+  const info = sets.map((set, k) => {
+    const last = k === sets.length - 1;
+    const dimOk = nm => set.length > 2 || G.irreps[nm].dim === set.length || (last && G.irreps[nm].dim > set.length);
+    const x = { set, why: [], cands: names.filter(dimOk) };
+    const cut = (keep, tag) => {
+      const next = x.cands.filter(keep);
+      if (next.length < x.cands.length) x.why.push(tag);
+      x.cands = next;
+    };
+    const cfg = set.flatMap(s => s.tr.map(t => [orbInfo(sp(t), t.from), orbInfo(sp(t), t.to)])).filter(([a, b]) => a.ok && b.ok);
+    for (const single of [true, false])                 // 直積が 1 つに決まる配置を先に使う
+      for (const [a, b] of cfg) {
+        if ((a.ir.dim === 1 || b.ir.dim === 1) !== single) continue;
+        const chi = a.ir.chi.map((v, i) => v * b.ir.chi[i]);
+        cut(nm => symCount(G, nm, chi) > 0.5, single ? 'cfg' : 'prod');
+      }
+    /* --- 根拠 2: 選択則（μ は極性ベクトル、m は軸性ベクトル） --- */
+    x.cut = cut;
+    return x;
+  });
+  const M0 = G.mats(0);
+  const zPol = M0.map(m => m[2][2]), zAx = M0.map(m => det3(m) * m[2][2]);
+  const xyPol = M0.map(m => m[0][0] + m[1][1]), xyAx = M0.map(m => det3(m) * (m[0][0] + m[1][1]));
+  for (const x of info) {
+    const big = (key, idx) => Math.max(...x.set.map(s => s[key] ? Math.hypot(...idx.map(i => s[key][i])) : 0));
+    const rule = (v, min, chi, tag) => { if (v >= min) x.cut(nm => symCount(G, nm, chi) > 0.5, tag); };
+    rule(big('mu', [2]), SYM_MU_MIN, zPol, 'mu'); rule(big('mu', [0, 1]), SYM_MU_MIN, xyPol, 'mu');
+    rule(big('mm', [2]), SYM_MM_MIN, zAx, 'mm'); rule(big('mm', [0, 1]), SYM_MM_MIN, xyAx, 'mm');
+  }
+
+  /* --- 根拠 3: 縮重した軌道の対の変換行列 D(R) を、E 状態の μ・m の向きから逆算する --- */
+  const amp = (s, spin, i, a) => { const t = s.tr.find(q => sp(q) === spin && q.from === i && q.to === a); return t ? t.c : 0; };
+  const solve = phi => {
+    const mats = G.mats(phi), D = {}, src = {};
+    for (const { set } of info) {
+      if (set.length !== 2) continue;
+      let T = null;
+      for (const [key, min, axial] of [['mu', 0.03, false], ['mm', 0.1, true]]) {
+        const [p, q] = set.map(s => s[key]);
+        if (!p || !q) continue;
+        const M = [[p[0], q[0]], [p[1], q[1]]], l = Math.hypot(p[0], p[1]) * Math.hypot(q[0], q[1]);
+        if (l < min * min || Math.abs(M[0][0] * M[1][1] - M[0][1] * M[1][0]) < 0.9 * l) continue;
+        const Mi = inv2(M);
+        T = mats.map(m => { const f = axial ? det3(m) : 1; return matMul(Mi, matMul([[f * m[0][0], f * m[0][1]], [f * m[1][0], f * m[1][1]]], M)); });
+        break;
+      }
+      if (!T) continue;
+      const seen = new Set();
+      for (const s of set) for (const t of s.tr) {
+        const spin = sp(t), a = orbInfo(spin, t.from), b = orbInfo(spin, t.to);
+        if (!a.ok || !b.ok || a.ir.dim + b.ir.dim !== 3) continue;
+        const occ = a.ir.dim === 2, e = occ ? a : b, one = occ ? b : a, i = occ ? t.from : t.to, lo = Math.min(i, e.mate), hi = Math.max(i, e.mate);
+        const id = spin + lo, tag = id + one.key;
+        if (seen.has(tag)) continue; seen.add(tag);
+        const C = [lo, hi].map(j => set.map(st => occ ? amp(st, spin, j, t.to) : amp(st, spin, t.from, j)));
+        const n1 = Math.hypot(C[0][0], C[1][0]) * Math.hypot(C[0][1], C[1][1]);
+        if (!(n1 > 0.005) || Math.abs(C[0][0] * C[1][1] - C[0][1] * C[1][0]) < 0.9 * n1) continue;
+        const Ci = inv2(C);
+        (src[id] = src[id] || []).push({ w: n1, d: T.map((m, k) => matMul(C, matMul(m, Ci)).map(r => r.map(v => v * one.ir.chi[k]))) });
+      }
+    }
+    let clash = 0;
+    for (const id in src) {
+      const W = src[id].reduce((s, q) => s + q.w, 0);
+      D[id] = G.els.map((_, k) => [0, 1].map(i => [0, 1].map(j => src[id].reduce((s, q) => s + q.w * q.d[k][i][j], 0) / W)));
+      if (src[id].some(q => q.d.some((m, k) => m.some((r, i) => r.some((v, j) => Math.abs(v - D[id][k][i][j]) > 0.25))))) { clash++; delete D[id]; }
+    }
+    // 状態の指標を求めて、既約表現に分ける
+    const image = (o, spin, i, k) => {                   // R ψ_i = Σ_j ψ_j D_ji
+      if (o.ir.dim === 1) return [[i, o.ir.chi[k]]];
+      const lo = Math.min(i, o.mate), m = D[spin + lo][k], c = i === lo ? 0 : 1;
+      return [[lo, m[0][c]], [lo + 1, m[1][c]]];
+    };
+    const res = info.map(({ set }) => {
+      let total = 0, known = 0;
+      const keep = set.map(s => s.tr.filter(t => {
+        const spin = sp(t), a = orbInfo(spin, t.from), b = orbInfo(spin, t.to);
+        const good = [[a, t.from], [b, t.to]].every(([o, i]) => o.ok && (o.ir.dim === 1 || D[spin + Math.min(i, o.mate)]));
+        total += t.c * t.c; if (good) known += t.c * t.c;
+        return good;
+      }));
+      if (!total || known < 0.8 * total) return null;
+      const chi = G.els.map((_, k) => set.reduce((sum, s, q) => {
+        let dot = 0, nn = 0;
+        for (const t of keep[q]) {
+          nn += t.c * t.c;
+          const spin = sp(t);
+          for (const [i, x] of image(orbInfo(spin, t.from), spin, t.from, k))
+            for (const [a, y] of image(orbInfo(spin, t.to), spin, t.to, k)) dot += t.c * x * y * (keep[q].find(u => sp(u) === spin && u.from === i && u.to === a)?.c || 0);
+        }
+        return sum + dot / nn;
+      }, 0));
+      const cnt = names.map(nm => [nm, symCount(G, nm, chi) * (G.irreps[nm].dim > set.length ? 2 : 1)]);
+      return cnt.filter(([, v]) => v > 0.85).map(([nm]) => nm);
+    });
+    // 根拠 1・2 と食い違う状態の数で、軸の取り方 phi の良し悪しを測る
+    const bad = res.filter((r, k) => r && r.length && info[k].cands.length && !r.some(nm => info[k].cands.includes(nm))).length;
+    return { res, score: clash + bad };
+  };
+  const tries = G.phis.map(solve), best = Math.min(...tries.map(q => q.score));
+  const fits = tries.filter(q => q.score === best);
+  info.forEach((x, k) => {
+    if (x.cands.length < 2) return;
+    const list = fits.map(q => q.res[k]);
+    if (list.some(r => !r || !r.length)) return;
+    x.cut(nm => list.some(r => r.includes(nm)), 'rot');
+  });
+
+  for (const x of info) for (const s of x.set) {
+    const printed = s.label.toUpperCase(), c = x.cands;
+    let status;
+    if (!c.length) status = 'conflict';
+    else if (c.length === 1) status = c[0] === printed ? 'ok' : 'fixed';
+    else if (!c.includes(printed)) status = 'cand';
+    else status = distrust ? 'unsure' : 'ok';
+    const d = symDim(s.label), why = d === null || c.some(nm => G.irreps[nm].dim === d) ? x.why : ['deg', ...x.why];
+    out[s.n] = { status, cands: c, why };
+  }
+  return out;
 }
 
 /* ================= スペクトル計算 ================= */
@@ -684,6 +948,10 @@ const I18N = {
     tdmNoData: 'このファイルには分子の座標か遷移双極子モーメントがないため、表示できません。',
     tdmWeak: '{0} が非常に小さいため、その矢印は表示されません。',
     tdmElec: '電気 (μ)', tdmMag: '磁気 (m)',
+    symSum: '対称性記号の確認: 修正 {0} 状態、要確認 {1} 状態', symH1: 'Gaussian の印字', symH2: '確認後', symH3: '結果', symH4: '根拠',
+    symS_fixed: '修正', symS_cand: '候補のみ', symS_flag: '縮重度が合わない', symS_unsure: '確認できない', symS_last: '末尾の状態（縮重の相手が計算範囲外の可能性）', symS_conflict: '判定不能（根拠が矛盾）',
+    symW_cfg: '配置の直積', symW_prod: '縮重軌道どうしの直積', symW_mu: 'μ の選択則', symW_mm: 'm の選択則', symW_rot: '縮重軌道の変換', symW_deg: '縮重度',
+    symNote: 'Gaussian は、縮重した軌道どうしの励起などで、誤った記号を印字することがあります。軌道の記号とエネルギー、配置の係数、遷移モーメントの向きから判定し直した結果です。エネルギー、f、配置の係数には影響しません。B1 と B2 の区別は、Gaussian が印字した軌道の記号に合わせています。判定の対象は Cnv、Dn、Dnh、Dnd（n = 3〜6）で、他の点群や GaussSum の表では縮重度の食い違いだけを調べます。論文に使う前にご確認ください。',
     colTitle: 'CSV に出力する列を選ぶ', colBasic: '基本', colCd: 'CD・g 値', colPresetBasic: '基本のみ', colPresetAll: 'すべて選択',
     colNote: '番号（No.）は常に出力します。ここでの選択で画面の表は変わりません。灰色の項目は、読み込んだファイルにデータがありません。',
     cdOn: 'CD スペクトル・g 値を表示', cdGauge: '旋光強度 R', cdVel: '速度表示 (velocity)', cdLen: '長さ表示 (length)',
@@ -735,6 +1003,10 @@ const I18N = {
     tdmNoData: 'This file has no molecular coordinates or transition dipole moments, so nothing can be shown.',
     tdmWeak: '{0} is very small, so its arrow is not drawn.',
     tdmElec: 'Electric (μ)', tdmMag: 'Magnetic (m)',
+    symSum: 'Symmetry label check: {0} corrected, {1} to be checked', symH1: 'Printed by Gaussian', symH2: 'Checked', symH3: 'Result', symH4: 'Basis',
+    symS_fixed: 'corrected', symS_cand: 'candidates only', symS_flag: 'degeneracy mismatch', symS_unsure: 'cannot be confirmed', symS_last: 'last state (its partner may lie outside the calculated range)', symS_conflict: 'undetermined (conflicting evidence)',
+    symW_cfg: 'direct product of a configuration', symW_prod: 'product of degenerate orbitals', symW_mu: 'selection rule (μ)', symW_mm: 'selection rule (m)', symW_rot: 'transformation of degenerate orbitals', symW_deg: 'degeneracy',
+    symNote: 'Gaussian may print a wrong label, for example for excitations between degenerate orbitals. The labels were re-derived from the orbital labels and energies, the configuration coefficients and the directions of the transition moments. Energies, f and coefficients are not affected. B1 and B2 follow the orbital labels printed by Gaussian. Labels are assigned for Cnv, Dn, Dnh and Dnd (n = 3–6); for other point groups and GaussSum tables only degeneracy mismatches are flagged. Please check the result before publication.',
     colTitle: 'Choose columns for the CSV', colBasic: 'Basic', colCd: 'CD and g', colPresetBasic: 'Basic only', colPresetAll: 'Select all',
     colNote: 'The state number (No.) is always included. This selection does not change the table on screen. Greyed items have no data in the loaded file.',
     cdOn: 'Show CD spectrum and g values', cdGauge: 'Rotatory strength R', cdVel: 'velocity gauge', cdLen: 'length gauge',
@@ -779,10 +1051,20 @@ function renderTable() {
     `<tr data-n="${r.n}"><td class="num">${r.n}</td><td class="num">${r.cm.toFixed(2)}</td><td class="num">${r.ev.toFixed(4)}</td>` +
     `<td class="num">${isFinite(r.nm) ? r.nm.toFixed(2) : '–'}</td><td class="num">${r.f.toFixed(4)}</td>` +
     (cd ? `<td class="num">${r[key] == null ? '–' : r[key].toFixed(4)}</td><td class="num">${fmtG(gFactor(r, key))}</td>` : '') +
-    `<td>${esc(r.sym)}</td>` +
+    `<td>${esc(r.sym)}${symBad(r) ? `<div class="symfix${r.symc.status === 'fixed' ? '' : ' open'}">→ ${esc(symText(r))}</div>` : ''}</td>` +
     `<td class="c">${esc(r.major)}</td><td class="c minor">${esc(r.minor)}</td></tr>`).join('');
   $('count').textContent = S.rows.length ? t('count', S.rows.length) : '';
+  renderSymPanel();
   highlightRow();
+}
+
+function renderSymPanel() {
+  const bad = S.rows.filter(symBad), fixed = bad.filter(r => r.symc.status === 'fixed').length;
+  $('symPanel').hidden = !bad.length;
+  if (!bad.length) return;
+  $('symSum').textContent = t('symSum', fixed, bad.length - fixed);
+  $('symList').innerHTML = bad.map(r => `<tr><td>${r.n}</td><td>${esc(r.sym)}</td><td>${esc(symText(r))}</td>` +
+    `<td>${esc(t('symS_' + r.symc.status))}</td><td>${esc(symWhy(r)) || '–'}</td></tr>`).join('');
 }
 
 const clamp = (v, lo, hi, def) => { v = parseFloat(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
@@ -1328,7 +1610,7 @@ function renderTdm() {
   $('tdmBoth').disabled = magOn();
   const sel = $('tdmSel');
   sel.innerHTML = S.rows.filter(r => r.mu).map(r =>
-    `<option value="${r.n}">${r.n}:  ${r.nm.toFixed(1)} nm,  f = ${r.f.toFixed(4)},  ${esc(r.sym)}</option>`).join('');
+    `<option value="${r.n}">${r.n}:  ${r.nm.toFixed(1)} nm,  f = ${r.f.toFixed(4)},  ${esc(symText(r))}</option>`).join('');
   sel.value = TD.sel;
   const shown = tdmShownRows();
   $('tdmElecTbl').hidden = !elecOn();
@@ -1464,6 +1746,8 @@ const CSV_COLS = [
   { id: 'muXYZ', group: 'tdm', label: 'μx, μy, μz (a.u.)', head: ['mu x (a.u.)', 'mu y (a.u.)', 'mu z (a.u.)'], val: r => vec(r.mu), has: hasMu },
   { id: 'mmXYZ', group: 'tdm', label: 'Mx, My, Mz (a.u.)', head: ['Mx (a.u.; m = -M/2)', 'My (a.u.; m = -M/2)', 'Mz (a.u.; m = -M/2)'], val: r => vec(r.mm), has: hasMm },
   { id: 'sym', group: 'basic', label: 'Symmetry', head: ['Symmetry'], val: r => [r.sym] },
+  { id: 'symc', group: 'basic', label: 'Symmetry (checked)', head: ['Symmetry (checked)'], val: r => [symText(r)], has: symBad },
+  { id: 'symw', group: 'basic', off: true, label: 'Symmetry basis', head: ['Symmetry basis'], val: r => [symBad(r) ? symWhy(r) : ''], has: symBad },
   { id: 'major', group: 'basic', label: 'Major contribs', head: ['Major contribs'], val: r => [r.major] },
   { id: 'minor', group: 'basic', label: 'Minor contribs', head: ['Minor contribs'], val: r => [r.minor] },
 ];
@@ -1472,10 +1756,10 @@ function buildColPicker() {
   $('colGroups').innerHTML = [['basic', 'colBasic'], ['cd', 'colCd'], ['tdm', 'tdmTitle']].map(([group, key]) =>
     `<fieldset><legend data-i18n="${key}"></legend>` +
     CSV_COLS.filter(c => c.group === group).map(c =>
-      `<label><input type="checkbox" id="col_${c.id}"${group === 'basic' ? ' checked' : ''}>${esc(c.label)}</label>`).join('') +
+      `<label><input type="checkbox" id="col_${c.id}"${group === 'basic' && !c.off ? ' checked' : ''}>${esc(c.label)}</label>`).join('') +
     '</fieldset>').join('');
   document.querySelectorAll('[data-preset]').forEach(b => {
-    b.onclick = () => { for (const c of CSV_COLS) colBox(c.id).checked = b.dataset.preset === 'all' || c.group === 'basic'; };
+    b.onclick = () => { for (const c of CSV_COLS) colBox(c.id).checked = b.dataset.preset === 'all' || (c.group === 'basic' && !c.off); };
   });
 }
 function updateColAvail() {
