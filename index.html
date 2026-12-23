@@ -522,7 +522,7 @@ const symPre = r => { const k = r.sym.indexOf('-'); return k < 0 ? '' : r.sym.sl
 function symText(r) {
   const c = r.symc;
   if (!c || c.status === 'ok') return r.sym;
-  return symPre(r) + (c.cands.length === 1 ? c.cands[0] : c.cands.length && c.cands.length <= 4 ? c.cands.join('/') + '?' : '?');
+  return symPre(r) + (c.cands.length === 1 ? c.cands[0] + (c.status === 'weak' ? '?' : '') : c.cands.length && c.cands.length <= 4 ? c.cands.join('/') + '?' : '?');
 }
 const symBad = r => !!r.symc && r.symc.status !== 'ok';
 const symWhy = r => r.symc ? r.symc.why.map(k => t('symW_' + k)).join(LANG === 'ja' ? '、' : ', ') : '';
@@ -597,7 +597,7 @@ function symSets(states) {
   const sets = [];
   for (const s of states) {
     const a = sets.length && sets[sets.length - 1][0];
-    if (a && Math.abs(a.ev - s.ev) < 5e-4 && Math.abs(a.f - s.f) < 5e-4) sets[sets.length - 1].push(s);
+    if (a && Math.abs(a.ev - s.ev) < 5e-4 && Math.abs(a.f - s.f) < Math.max(5e-4, 0.01 * Math.max(a.f, s.f))) sets[sets.length - 1].push(s);
     else sets.push([s]);
   }
   return sets;
@@ -656,6 +656,9 @@ function checkSymmetry(states, pg, orb, eig) {
         const chi = a.ir.chi.map((v, i) => v * b.ir.chi[i]);
         cut(nm => symCount(G, nm, chi) > 0.5, single ? 'cfg' : 'prod');
       }
+    // 記号の信用できる配置が全体に占める割合
+    const sum = list => list.reduce((s, q) => s + q.c * q.c, 0), all = set.flatMap(s => s.tr);
+    x.cover = all.length ? sum(all.filter(q => orbInfo(sp(q), q.from).ok && orbInfo(sp(q), q.to).ok)) / sum(all) : 0;
     /* --- 根拠 2: 選択則（μ は極性ベクトル、m は軸性ベクトル） --- */
     x.cut = cut;
     return x;
@@ -665,7 +668,7 @@ function checkSymmetry(states, pg, orb, eig) {
   const xyPol = M0.map(m => m[0][0] + m[1][1]), xyAx = M0.map(m => det3(m) * (m[0][0] + m[1][1]));
   for (const x of info) {
     const big = (key, idx) => Math.max(...x.set.map(s => s[key] ? Math.hypot(...idx.map(i => s[key][i])) : 0));
-    const rule = (v, min, chi, tag) => { if (v >= min) x.cut(nm => symCount(G, nm, chi) > 0.5, tag); };
+    const rule = (v, min, chi, tag) => { if (v >= min) x.moment = true; if (v >= min) x.cut(nm => symCount(G, nm, chi) > 0.5, tag); };
     rule(big('mu', [2]), SYM_MU_MIN, zPol, 'mu'); rule(big('mu', [0, 1]), SYM_MU_MIN, xyPol, 'mu');
     rule(big('mm', [2]), SYM_MM_MIN, zAx, 'mm'); rule(big('mm', [0, 1]), SYM_MM_MIN, xyAx, 'mm');
   }
@@ -752,7 +755,7 @@ function checkSymmetry(states, pg, orb, eig) {
     const printed = s.label.toUpperCase(), c = x.cands;
     let status;
     if (!c.length) status = 'conflict';
-    else if (c.length === 1) status = c[0] === printed ? 'ok' : 'fixed';
+    else if (c.length === 1) status = c[0] === printed ? 'ok' : x.cover < 0.5 && !x.moment ? 'weak' : 'fixed';
     else if (!c.includes(printed)) status = 'cand';
     else status = distrust ? 'unsure' : 'ok';
     const d = symDim(s.label), why = d === null || c.some(nm => G.irreps[nm].dim === d) ? x.why : ['deg', ...x.why];
@@ -949,7 +952,7 @@ const I18N = {
     tdmWeak: '{0} が非常に小さいため、その矢印は表示されません。',
     tdmElec: '電気 (μ)', tdmMag: '磁気 (m)',
     symSum: '対称性記号の確認: 修正 {0} 状態、要確認 {1} 状態', symH1: 'Gaussian の印字', symH2: '確認後', symH3: '結果', symH4: '根拠',
-    symS_fixed: '修正', symS_cand: '候補のみ', symS_flag: '縮重度が合わない', symS_unsure: '確認できない', symS_last: '末尾の状態（縮重の相手が計算範囲外の可能性）', symS_conflict: '判定不能（根拠が矛盾）',
+    symS_fixed: '修正', symS_cand: '候補のみ', symS_weak: '根拠が弱い（寄与の小さい配置だけ）', symS_flag: '縮重度が合わない', symS_unsure: '確認できない', symS_last: '末尾の状態（縮重の相手が計算範囲外の可能性）', symS_conflict: '判定不能（根拠が矛盾）',
     symW_cfg: '配置の直積', symW_prod: '縮重軌道どうしの直積', symW_mu: 'μ の選択則', symW_mm: 'm の選択則', symW_rot: '縮重軌道の変換', symW_deg: '縮重度',
     symNote: 'Gaussian は、縮重した軌道どうしの励起などで、誤った記号を印字することがあります。軌道の記号とエネルギー、配置の係数、遷移モーメントの向きから判定し直した結果です。エネルギー、f、配置の係数には影響しません。B1 と B2 の区別は、Gaussian が印字した軌道の記号に合わせています。判定の対象は Cnv、Dn、Dnh、Dnd（n = 3〜6）で、他の点群や GaussSum の表では縮重度の食い違いだけを調べます。論文に使う前にご確認ください。',
     colTitle: 'CSV に出力する列を選ぶ', colBasic: '基本', colCd: 'CD・g 値', colPresetBasic: '基本のみ', colPresetAll: 'すべて選択',
@@ -1004,7 +1007,7 @@ const I18N = {
     tdmWeak: '{0} is very small, so its arrow is not drawn.',
     tdmElec: 'Electric (μ)', tdmMag: 'Magnetic (m)',
     symSum: 'Symmetry label check: {0} corrected, {1} to be checked', symH1: 'Printed by Gaussian', symH2: 'Checked', symH3: 'Result', symH4: 'Basis',
-    symS_fixed: 'corrected', symS_cand: 'candidates only', symS_flag: 'degeneracy mismatch', symS_unsure: 'cannot be confirmed', symS_last: 'last state (its partner may lie outside the calculated range)', symS_conflict: 'undetermined (conflicting evidence)',
+    symS_fixed: 'corrected', symS_cand: 'candidates only', symS_weak: 'weak evidence (minor configurations only)', symS_flag: 'degeneracy mismatch', symS_unsure: 'cannot be confirmed', symS_last: 'last state (its partner may lie outside the calculated range)', symS_conflict: 'undetermined (conflicting evidence)',
     symW_cfg: 'direct product of a configuration', symW_prod: 'product of degenerate orbitals', symW_mu: 'selection rule (μ)', symW_mm: 'selection rule (m)', symW_rot: 'transformation of degenerate orbitals', symW_deg: 'degeneracy',
     symNote: 'Gaussian may print a wrong label, for example for excitations between degenerate orbitals. The labels were re-derived from the orbital labels and energies, the configuration coefficients and the directions of the transition moments. Energies, f and coefficients are not affected. B1 and B2 follow the orbital labels printed by Gaussian. Labels are assigned for Cnv, Dn, Dnh and Dnd (n = 3–6); for other point groups and GaussSum tables only degeneracy mismatches are flagged. Please check the result before publication.',
     colTitle: 'Choose columns for the CSV', colBasic: 'Basic', colCd: 'CD and g', colPresetBasic: 'Basic only', colPresetAll: 'Select all',
